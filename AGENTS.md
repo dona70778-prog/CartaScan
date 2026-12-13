@@ -1,0 +1,2 @@
+# CartaScan
+App Android Java originale, pacchetto it.cartascan.app. Non usare codice o asset di iScanner, non accedere a foto senza selezione esplicita, non aggiungere rete o telemetria al codice dell’app. Conservare file nell’archivio app e usare FileProvider solo per condivisione esplicita. Non pubblicare né modificare AppTecnico. Verificare sempre import, persistenza, rotazione, ordine, PDF e OCR con documenti fittizi. Distinguere il collaudo Android simulato dalla prova della fotocamera fisica.
