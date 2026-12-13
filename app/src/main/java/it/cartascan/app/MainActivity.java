@@ -15,6 +15,9 @@ import android.view.*;
 import android.widget.*;
 import androidx.core.content.FileProvider;
 import com.google.mlkit.vision.documentscanner.*;
+import com.google.mlkit.vision.barcode.common.Barcode;
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions;
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning;
 import com.google.mlkit.vision.common.InputImage;
 import com.google.mlkit.vision.text.TextRecognition;
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
@@ -38,6 +41,7 @@ public final class MainActivity extends Activity {
     private ArchiveGate gate;
     private AlertDialog editorDialog;
     private String archiveQuery="";
+    private String pendingQrResult;
     private LinearLayout root, body;
     private ScrollView scroll;
     private android.app.ProgressDialog progress;
@@ -114,22 +118,46 @@ public final class MainActivity extends Activity {
             v.setPadding(a.left,a.top,a.right,a.bottom);return i;
         });
         setContentView(root);
-        LinearLayout head=col();head.setPadding(dp(20),dp(13),dp(20),dp(13));head.setBackgroundColor(PETROL);
-        add(head,text("CARTASCAN  /  SCANNER DOCUMENTI",12,ORANGE,true),0);
-        add(head,text(current==null?"Il tuo archivio":"Documento",25,WHITE,true),2);add(root,head,0);
+        LinearLayout head=new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(dp(16),dp(12),dp(16),dp(12));head.setBackgroundColor(PETROL);
+        ImageView mark=new ImageView(this);
+        mark.setImageResource(R.drawable.ic_scan);
+        mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams markSize=new LinearLayout.LayoutParams(dp(42),dp(42));
+        markSize.rightMargin=dp(10);head.addView(mark,markSize);
+        LinearLayout title=col();
+        head.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+        add(title,text("CARTASCAN",12,ORANGE,true),0);
+        add(title,text(current==null?"Il tuo scanner":"Documento",22,WHITE,true),2);
+        if(mayShow()){
+            Button update=btn("Aggiorna",false,()->CartaUpdate.show(this));
+            update.setTextColor(PETROL);
+            update.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x33133c43),round(ORANGE,12),null));
+            update.setPadding(dp(12),dp(6),dp(12),dp(6));
+            LinearLayout.LayoutParams right=new LinearLayout.LayoutParams(-2,-2);
+            right.leftMargin=dp(10);head.addView(update,right);
+        }
+        add(root,head,0);
         scroll=new ScrollView(this);scroll.setFillViewport(true);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         body=col();body.setPadding(dp(16),dp(14),dp(16),dp(24));scroll.addView(body);
         if(!mayShow()){add(body,gate.lockScreen(),0);return;}
+        if(pendingQrResult!=null)root.post(this::deliverLiveQr);
         if(current!=null){
             try{detail(read(current)); return;}catch(Exception e){current=null;info("Documento non disponibile.");}
         }
-        add(body,text("Scansiona, controlla il ritaglio e salva.",19,INK,true),0);
-        add(body,btn("Scansiona documento",true,()->scan(null,LIMIT)),14);
-        row(body,btn("Importa foto",false,this::pick),btn("Importa PDF",false,this::pickPdf));
-        add(body,btn("Scansione documento · fronte e retro",false,()->scan(null,2)),8);
-        row(body,btn("Protezione e backup",false,this::archiveSettings),btn("Aggiorna",false,()->CartaUpdate.show(this)));
-        add(body,text("Scansioni e testo restano su questo dispositivo. Il primo avvio dello scanner può richiedere Internet.",13,MUTED,false),13);
-        add(body,text("Documenti salvati",18,INK,true),22);
+        LinearLayout capture=surface();
+        add(capture,text("NUOVO DOCUMENTO",12,GREEN,true),0);
+        add(capture,text("Scansiona e conserva.",25,INK,true),5);
+        add(capture,text("Inquadra la pagina e controlla il ritaglio prima di salvare.",15,MUTED,false),5);
+        add(capture,btn("Scansiona documento",true,()->scan(null,LIMIT)),15);
+        row(capture,btn("Scansiona QR",false,this::scanLiveQr),btn("Importa file",false,this::pickFileMenu));
+        add(body,capture,0);
+        row(body,btn("Fronte e retro",false,()->scan(null,2)),btn("Protezione e backup",false,this::archiveSettings));
+        add(body,text("Le scansioni restano sul dispositivo.",13,MUTED,false),12);
+        add(body,text("Archivio",22,INK,true),25);
+        add(body,text("Ritrova le scansioni per nome o cartella.",14,MUTED,false),4);
         File[] dirs=library.listFiles(f->f.isDirectory()&&ID.matcher(f.getName()).matches());
         ArrayList<Doc> docs=new ArrayList<>();
         if(dirs!=null)for(File dir:dirs)try{docs.add(read(dir.getName()));}catch(Exception ignored){}
@@ -137,7 +165,9 @@ public final class MainActivity extends Activity {
             Comparator.comparingLong((Doc d)->new File(d.dir,"index.json").lastModified()).reversed()));
         EditText search=new EditText(this);search.setSingleLine(true);search.setTextSize(15);
         search.setHint("Cerca per nome o cartella");search.setText(archiveQuery);
-        add(body,search,6);
+        search.setPadding(dp(13),dp(11),dp(13),dp(11));
+        search.setMinHeight(dp(48));search.setBackground(round(WHITE,12));search.setTextColor(INK);
+        add(body,search,10);
         LinearLayout listing=col();add(body,listing,5);
         archiveRows(listing,docs,archiveQuery);
         search.addTextChangedListener(new android.text.TextWatcher(){
@@ -148,7 +178,7 @@ public final class MainActivity extends Activity {
             @Override public void afterTextChanged(android.text.Editable value){}
         });
         body.setFocusableInTouchMode(true);body.requestFocus();
-        add(body,text("CartaScan 1.0.0 · beta 4",12,MUTED,false),22);
+        add(body,text("CartaScan 1.0.0 · beta 5",12,MUTED,false),22);
     }
 
     private void open(String id){current=id;page=0;render();}
@@ -156,14 +186,17 @@ public final class MainActivity extends Activity {
         page=Math.min(Math.max(0,page),d.sheets.size()-1);
         Sheet sheet=d.sheets.get(page);
         add(body,btn("‹ Archivio",false,()->{current=null;render();}),0);
-        add(body,text(d.name,23,INK,true),12);
-        if(!d.folder.isEmpty())add(body,text("Cartella: "+d.folder,14,MUTED,false),4);
-        add(body,text("Pagina "+(page+1)+" di "+d.sheets.size(),15,MUTED,true),6);
+        LinearLayout metadata=surface();
+        add(metadata,text(d.name,22,INK,true),0);
+        if(!d.folder.isEmpty())add(metadata,text(d.folder,14,MUTED,false),4);
+        add(metadata,text("PAGINA "+(page+1)+" / "+d.sheets.size(),13,GREEN,true),7);
+        add(body,metadata,12);
         ImageView preview=new ImageView(this);preview.setBackground(round(WHITE,12));preview.setContentDescription("Anteprima della pagina "+(page+1));
         preview.setScaleType(ImageView.ScaleType.FIT_CENTER);preview.setImageBitmap(bitmap(d,sheet,800));
         LinearLayout.LayoutParams img=new LinearLayout.LayoutParams(-1,dp(300));img.topMargin=dp(10);body.addView(preview,img);
         Button prev=btn("‹ Prec.",false,()->{--page;render();}),next=btn("Succ. ›",false,()->{++page;render();});
         prev.setEnabled(page>0);next.setEnabled(page+1<d.sheets.size());row(body,prev,next);
+        add(body,text("Strumenti pagina",18,INK,true),18);
         row(body,btn("Ruota 90°",false,()->edit(d,()->sheet.turn=(sheet.turn+90)%360)),
             btn("Sposta prima",false,()->{if(page>0)edit(d,()->{Collections.swap(d.sheets,page,page-1);page--;});}));
         row(body,btn("Rimuovi pagina",false,()->{
@@ -177,6 +210,7 @@ public final class MainActivity extends Activity {
         row(body,btn("Modifica pagina",false,()->editor(d,sheet)),btn("Leggi QR",false,()->readQr(d,sheet)));
         row(body,btn("Estrai pagine",false,()->split(d)),btn("Cartella",false,()->folder(d)));
         add(body,btn("Scansiona altre pagine",false,()->{if(d.sheets.size()<LIMIT)scan(d.dir.getName(),LIMIT-d.sheets.size());else info("Limite: "+LIMIT+" pagine.");}),8);
+        add(body,text("Esporta e condividi",18,INK,true),18);
         add(body,btn("Salva PDF",true,()->pickPdfMode(d,false)),12);
         row(body,btn("Condividi PDF",false,()->pickPdfMode(d,true)),btn("Condividi JPG",false,()->jpg(d,sheet)));
         row(body,btn("Unisci documenti",false,()->mergePicker(d)),btn("Esporta Office",false,()->office(d)));
@@ -611,6 +645,35 @@ public final class MainActivity extends Activity {
         return java.text.Normalizer.normalize(text,java.text.Normalizer.Form.NFD)
             .replaceAll("\\p{M}","").toLowerCase(Locale.ROOT).trim();
     }
+    private LinearLayout surface(){
+        LinearLayout box=col();box.setPadding(dp(16),dp(15),dp(16),dp(15));box.setBackground(round(WHITE,17));
+        return box;
+    }
+    private void pickFileMenu(){
+        showDialog(new AlertDialog.Builder(this).setTitle("Importa un file")
+            .setItems(new String[]{"Foto o immagine","Documento PDF"},(dialog,choice)->{
+                if(choice==0)pick();else pickPdf();
+            }).setNegativeButton("Annulla",null));
+    }
+    private View archiveCard(Doc doc){
+        LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.HORIZONTAL);card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setMinimumHeight(dp(62));card.setPadding(dp(12),dp(10),dp(12),dp(10));
+        card.setBackground(new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x35a5baae),round(WHITE,13),null));
+        TextView glyph=text("▤",21,GREEN,true);glyph.setGravity(Gravity.CENTER);glyph.setBackground(round(0xffe3eeeb,9));
+        glyph.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams tile=new LinearLayout.LayoutParams(dp(39),dp(39));tile.rightMargin=dp(11);card.addView(glyph,tile);
+        LinearLayout info=col();card.addView(info,new LinearLayout.LayoutParams(0,-2,1));
+        add(info,text(doc.name,16,INK,true),0);
+        String p=doc.sheets.size()+(doc.sheets.size()==1?" pagina":" pagine");
+        add(info,text(p,13,MUTED,false),2);
+        TextView edge=text("›",24,GREEN,true);edge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        card.addView(edge,new LinearLayout.LayoutParams(-2,-2));
+        card.setContentDescription(doc.name+", "+p);
+        card.setFocusable(true);
+        card.setOnClickListener(v->{if(!busy&&mayShow())open(doc.dir.getName());});
+        return card;
+    }
     private void archiveRows(LinearLayout list,List<Doc> docs,String query){
         list.removeAllViews();
         String terms=normalized(query);
@@ -626,7 +689,7 @@ public final class MainActivity extends Activity {
                 add(list,text(group,14,MUTED,true),10);
                 heading=group;
             }
-            add(list,btn(doc.name+"\n"+doc.sheets.size()+(doc.sheets.size()==1?" pagina":" pagine"),false,()->open(doc.dir.getName())),8);
+            add(list,archiveCard(doc),8);
             n++;
         }
         if(n==0)add(list,text(docs.isEmpty()?"Nessuna scansione salvata.":"Nessun documento corrisponde alla ricerca.",15,MUTED,false),8);
@@ -696,6 +759,42 @@ public final class MainActivity extends Activity {
                 run("Estrazione delle pagine…",()->copyPages(doc,indices,-1,null,doc.name+" - estratto"),this::open);
             }));
     }
+    private void scanLiveQr(){
+        if(busy||!mayShow())return;
+        busy=true;
+        GmsBarcodeScannerOptions settings=new GmsBarcodeScannerOptions.Builder()
+            .setBarcodeFormats(Barcode.FORMAT_QR_CODE).enableAutoZoom().build();
+        try{
+            GmsBarcodeScanning.getClient(this,settings).startScan().addOnCompleteListener(result->{
+                busy=false;
+                if(isDestroyed()||isFinishing()||result.isCanceled())return;
+                if(!result.isSuccessful()){
+                    if(mayShow())info("Fotocamera QR non disponibile. Al primo avvio, verifica Internet e Google Play Services. Puoi ancora importare una foto e toccare Leggi QR.");
+                    else Toast.makeText(this,"Scanner QR non disponibile. Riprova dopo lo sblocco.",Toast.LENGTH_LONG).show();
+                    return;
+                }
+                Barcode code=result.getResult();
+                String raw=code==null?null:code.getRawValue();
+                if(code==null||code.getFormat()!=Barcode.FORMAT_QR_CODE||raw==null||raw.trim().isEmpty()){
+                    info("Il codice non contiene testo leggibile.");
+                    return;
+                }
+                // Private, ephemeral memory only. Do not copy, save or open the payload automatically.
+                pendingQrResult=raw;
+                if(mayShow())deliverLiveQr();
+            });
+        }catch(RuntimeException e){
+            busy=false;info("La fotocamera QR non è disponibile. Puoi usare Leggi QR da una foto importata.");
+        }
+    }
+
+    private void deliverLiveQr(){
+        if(pendingQrResult==null||isFinishing()||isDestroyed()||!mayShow())return;
+        String value=pendingQrResult;
+        pendingQrResult=null;
+        showQrPayload(value);
+    }
+
     private void readQr(Doc d,Sheet s){
         run("Ricerca codici QR…",()->{
             Bitmap b=bitmap(d,s,2300);
@@ -703,13 +802,19 @@ public final class MainActivity extends Activity {
         },results->{
             if(!mayShow())return;
             if(results.isEmpty()){info("Nessun QR con testo trovato in questa pagina.");return;}
-            String v=String.join("\n\n",results);
-            ScrollView view=new ScrollView(this);
-            TextView detail=text(v,16,INK,false);detail.setPadding(dp(18),dp(10),dp(18),dp(10));detail.setTextIsSelectable(true);
-            view.addView(detail);
-            showDialog(new AlertDialog.Builder(this).setTitle("QR rilevato · nessun link aperto").setView(view)
-                .setNegativeButton("Chiudi",null).setPositiveButton("Copia",(a,b)->copySensitive("QR",v)));
+            showQrPayload(String.join("\n\n",results));
         });
+    }
+
+    private void showQrPayload(String payload){
+        if(!mayShow())return;
+        ScrollView view=new ScrollView(this);
+        TextView detail=text(payload,16,INK,false);
+        detail.setPadding(dp(18),dp(10),dp(18),dp(10));
+        detail.setTextIsSelectable(true);
+        view.addView(detail);
+        showDialog(new AlertDialog.Builder(this).setTitle("QR rilevato · nessun link aperto").setView(view)
+            .setNegativeButton("Chiudi",null).setPositiveButton("Copia",(a,b)->copySensitive("QR",payload)));
     }
     private void copySensitive(String label,CharSequence value){
         if(!mayShow())return;
