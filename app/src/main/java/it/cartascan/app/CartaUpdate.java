@@ -49,6 +49,8 @@ final class CartaUpdate {
 
     private CartaUpdate() {}
 
+    private static String tr(Activity activity, String italian) { return L10n.t(activity, italian); }
+
     static void show(Activity activity) {
         try {
             PackageInfo installed = activity.getPackageManager().getPackageInfo(activity.getPackageName(),
@@ -60,10 +62,11 @@ final class CartaUpdate {
                         notice(activity, "Non ci sono aggiornamenti disponibili.");
                     } else {
                         new AlertDialog.Builder(activity).setTitle("CartaScan " + release.version)
-                            .setMessage("È disponibile un aggiornamento ufficiale (" +
-                                ((release.size + 1048575) / 1048576) + " MB). Vuoi scaricarlo?")
-                            .setNegativeButton("Annulla", null)
-                            .setPositiveButton("Scarica", (d, w) -> downloadThenOffer(activity, installed, release))
+                            .setMessage(String.format(java.util.Locale.ROOT,
+                                tr(activity,"È disponibile un aggiornamento ufficiale (%d MB). Vuoi scaricarlo?"),
+                                (release.size + 1048575) / 1048576))
+                            .setNegativeButton(tr(activity,"Annulla"), null)
+                            .setPositiveButton(tr(activity,"Scarica"), (d, w) -> downloadThenOffer(activity, installed, release))
                             .show();
                     }
                 });
@@ -179,11 +182,11 @@ final class CartaUpdate {
 
     private static void downloadThenOffer(Activity activity, PackageInfo installed, Release release) {
         if (!activity.getPackageManager().canRequestPackageInstalls()) {
-            new AlertDialog.Builder(activity).setTitle("Autorizzazione Android")
-                .setMessage("Per aggiornare CartaScan, Android deve autorizzare l’installazione da questa app. " +
-                    "Dopo l’autorizzazione, torna qui e tocca Aggiorna.")
-                .setNegativeButton("Annulla", null)
-                .setPositiveButton("Apri impostazioni", (d, w) -> {
+            new AlertDialog.Builder(activity).setTitle(tr(activity,"Autorizzazione Android"))
+                .setMessage(tr(activity,"Per aggiornare CartaScan, Android deve autorizzare l’installazione da questa app. " +
+                    "Dopo l’autorizzazione, torna qui e tocca Aggiorna."))
+                .setNegativeButton(tr(activity,"Annulla"), null)
+                .setPositiveButton(tr(activity,"Apri impostazioni"), (d, w) -> {
                     try {
                         activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                             Uri.parse("package:" + activity.getPackageName())));
@@ -194,10 +197,10 @@ final class CartaUpdate {
             return;
         }
         background(activity, "Download e verifica della firma…", () -> download(activity, installed, release),
-            file -> new AlertDialog.Builder(activity).setTitle("Aggiornamento verificato")
-                .setMessage("Il pacchetto ufficiale è pronto. Android chiederà conferma prima di installarlo.")
-                .setNegativeButton("Non ora", null)
-                .setPositiveButton("Apri installazione", (d, w) -> install(activity, file))
+            file -> new AlertDialog.Builder(activity).setTitle(tr(activity,"Aggiornamento verificato"))
+                .setMessage(tr(activity,"Il pacchetto ufficiale è pronto. Android chiederà conferma prima di installarlo."))
+                .setNegativeButton(tr(activity,"Non ora"), null)
+                .setPositiveButton(tr(activity,"Apri installazione"), (d, w) -> install(activity, file))
                 .show());
     }
 
@@ -305,7 +308,7 @@ final class CartaUpdate {
             Uri apk = FileProvider.getUriForFile(a, a.getPackageName() + ".files", file);
             Intent intent = new Intent(Intent.ACTION_VIEW).setDataAndType(apk, APK_MIME);
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            intent.setClipData(ClipData.newRawUri("Aggiornamento CartaScan", apk));
+            intent.setClipData(ClipData.newRawUri(tr(a,"Aggiornamento CartaScan"), apk));
             java.util.List<ResolveInfo> system = a.getPackageManager().queryIntentActivities(intent,
                 PackageManager.MATCH_DEFAULT_ONLY | PackageManager.MATCH_SYSTEM_ONLY);
             if (system.size() != 1) throw new ActivityNotFoundException();
@@ -326,7 +329,7 @@ final class CartaUpdate {
     }
     private static <T> void background(Activity a, String status, Work<T> work, Done<T> done) {
         if (!ACTIVE.compareAndSet(false, true)) return;
-        ProgressDialog wait = ProgressDialog.show(a, "Aggiornamento CartaScan", status, true, false);
+        ProgressDialog wait = ProgressDialog.show(a, tr(a,"Aggiornamento CartaScan"), tr(a,status), true, false);
         new Thread(() -> {
             T result = null;
             String error = null;
@@ -346,7 +349,7 @@ final class CartaUpdate {
     }
     private static void notice(Activity a, String s) {
         if (!a.isFinishing() && !a.isDestroyed())
-            new AlertDialog.Builder(a).setTitle("Aggiornamenti").setMessage(s).setPositiveButton("OK", null).show();
+            new AlertDialog.Builder(a).setTitle(tr(a,"Aggiornamenti")).setMessage(tr(a,s)).setPositiveButton("OK", null).show();
     }
     private static byte[] hex(String src) {
         byte[] out = new byte[src.length()/2];

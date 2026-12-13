@@ -35,13 +35,13 @@ final class PhotoCount {
 
     /** The caller owns bitmap; release it only after onClosed if no longer used elsewhere. */
     static AlertDialog show(Activity activity, Bitmap bitmap, Runnable onClosed) {
-        if (bitmap == null || bitmap.isRecycled()) throw new IllegalArgumentException("Immagine non valida.");
+        if (bitmap == null || bitmap.isRecycled()) throw new IllegalArgumentException(L10n.t(activity,"Immagine non valida."));
         LinearLayout body = new LinearLayout(activity);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(dp(activity, 16), 0, dp(activity, 16), dp(activity, 8));
 
         TextView caption = new TextView(activity);
-        caption.setText("Conteggio manuale. Tocca un oggetto per marcarlo; ritocca il numero per toglierlo. Con due dita ingrandisci la foto.");
+        caption.setText(L10n.t(activity,"Conteggio manuale. Tocca un oggetto per marcarlo; ritocca il numero per toglierlo. Con due dita ingrandisci la foto."));
         caption.setTextColor(INK);
         body.addView(caption);
 
@@ -59,23 +59,23 @@ final class PhotoCount {
         body.addView(canvas, new LinearLayout.LayoutParams(-1, height));
 
         LinearLayout zoom = row(activity);
-        Button smaller = button(activity, "âˆ’", "Riduci ingrandimento", () -> canvas.zoomBy(1f / 1.5f));
-        Button larger = button(activity, "+", "Aumenta ingrandimento", () -> canvas.zoomBy(1.5f));
-        Button fit = button(activity, "Adatta foto", null, canvas::fit);
+        Button smaller = button(activity, "âˆ’", L10n.t(activity,"Riduci ingrandimento"), () -> canvas.zoomBy(1f / 1.5f));
+        Button larger = button(activity, "+", L10n.t(activity,"Aumenta ingrandimento"), () -> canvas.zoomBy(1.5f));
+        Button fit = button(activity, L10n.t(activity,"Adatta foto"), null, canvas::fit);
         zoom.addView(smaller, share());
         zoom.addView(larger, share());
         zoom.addView(fit, share());
         body.addView(zoom);
 
         LinearLayout edits = row(activity);
-        Button undo = button(activity, "Annulla ultima", null, canvas::undo);
-        Button clear = button(activity, "Azzera", null, canvas::clear);
+        Button undo = button(activity, L10n.t(activity,"Annulla ultima"), null, canvas::undo);
+        Button clear = button(activity, L10n.t(activity,"Azzera"), null, canvas::clear);
         edits.addView(undo, share());
         edits.addView(clear, share());
         body.addView(edits);
         canvas.changed = () -> {
             int markers = canvas.marks.size();
-            count.setText("Oggetti segnati: " + markers);
+            count.setText(L10n.t(activity,"Oggetti segnati: ") + markers);
             undo.setEnabled(!canvas.history.isEmpty());
             clear.setEnabled(markers > 0);
         };
@@ -84,9 +84,9 @@ final class PhotoCount {
         ScrollView scroll = new ScrollView(activity);
         scroll.addView(body, new ScrollView.LayoutParams(-1, -2));
         AlertDialog dialog = new AlertDialog.Builder(activity)
-                .setTitle("Conta oggetti")
+                .setTitle(L10n.t(activity,"Conta oggetti"))
                 .setView(scroll)
-                .setPositiveButton("Chiudi", null)
+                .setPositiveButton(L10n.t(activity,"Chiudi"), null)
                 .create();
         dialog.setOnDismissListener(ignored -> {
             canvas.detachImage();
@@ -144,7 +144,7 @@ final class PhotoCount {
         CountView(Context context, Bitmap bitmap) {
             super(context);
             this.bitmap = bitmap;
-            setContentDescription("Foto da toccare per contare gli oggetti");
+            setContentDescription(L10n.t(getContext(),"Foto da toccare per contare gli oggetti"));
             setClickable(true);
             slop = ViewConfiguration.get(context).getScaledTouchSlop();
             radius = dp(context, 13);
@@ -312,7 +312,7 @@ final class PhotoCount {
                 if (d <= distance) { distance = d; closest = i; }
             }
             if (closest < 0 && marks.size() >= MAX_MARKS) {
-                announceForAccessibility("Raggiunto il limite di mille marcatori.");
+                announceForAccessibility(L10n.t(getContext(),"Raggiunto il limite di mille marcatori."));
                 return false;
             }
             remember();

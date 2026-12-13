@@ -95,13 +95,15 @@ final class ArchiveGate {
         if(signal!=null){signal.cancel();signal=null;}
     }
 
+    private String tr(String italian){return L10n.t(host,italian);}
+
     View lockScreen(){
         LinearLayout block=new LinearLayout(host);
         block.setOrientation(LinearLayout.VERTICAL);
         int p=dp(12);
         block.setPadding(p,p,p,p);
         TextView title=new TextView(host);
-        title.setText("Archivio bloccato");
+        title.setText(tr("Archivio bloccato"));
         title.setTextSize(24);title.setGravity(Gravity.START);
         title.setTextColor(0xff232831);
         block.addView(title);
@@ -110,13 +112,13 @@ final class ArchiveGate {
         if(!deviceSecure())guidance="Configura di nuovo un PIN, una sequenza o una password di blocco nelle Impostazioni di Android per accedere. Il blocco di CartaScan resta attivo.";
         else if(request!=null)guidance="Completa la verifica di Android.";
         else guidance=detail!=null?detail:"Verifica la tua identità con il blocco schermo di Android.";
-        message.setText(guidance);
+        message.setText(tr(guidance));
         message.setPadding(0,p,0,p);message.setTextSize(16);message.setTextColor(0xff515b68);
         block.addView(message);
         Button button=new Button(host);
         button.setAllCaps(false);button.setMinHeight(dp(48));
         button.setFilterTouchesWhenObscured(true);
-        button.setText("Sblocca archivio");
+        button.setText(tr("Sblocca archivio"));
         button.setEnabled(started&&deviceSecure()&&request==null);
         button.setOnClickListener(v->authenticate(Action.UNLOCK));
         block.addView(button);
@@ -130,10 +132,10 @@ final class ArchiveGate {
         String explanation=enabled
             ? "CartaScan verifica la tua identità quando riapri l’archivio. Il blocco non cifra i documenti e non protegge le copie esportate."
             : "Usa il PIN, la password o la biometria del dispositivo per aprire l’archivio. Il blocco non cifra i documenti.";
-        AlertDialog.Builder ui=new AlertDialog.Builder(host).setTitle("Blocco archivio").setMessage(explanation)
-            .setNegativeButton("Chiudi",null);
-        if(!deviceSecure())ui.setMessage(explanation+"\n\nConfigura prima un blocco schermo nelle Impostazioni di Android.");
-        else ui.setPositiveButton(enabled?"Disattiva con verifica":"Attiva con verifica",
+        AlertDialog.Builder ui=new AlertDialog.Builder(host).setTitle(tr("Blocco archivio")).setMessage(tr(explanation))
+            .setNegativeButton(tr("Chiudi"),null);
+        if(!deviceSecure())ui.setMessage(tr(explanation)+"\n\n"+tr("Configura prima un blocco schermo nelle Impostazioni di Android."));
+        else ui.setPositiveButton(tr(enabled?"Disattiva con verifica":"Attiva con verifica"),
             (d,w)->authenticate(enabled?Action.DISABLE:Action.ENABLE));
         settings=ui.create();settings.show();
     }
@@ -151,8 +153,8 @@ final class ArchiveGate {
                 CancellationSignal stop=new CancellationSignal();
                 signal=stop;
                 new BiometricPrompt.Builder(host)
-                    .setTitle("Verifica per CartaScan")
-                    .setSubtitle(action==Action.UNLOCK?"Sblocca l’archivio":(action==Action.ENABLE?"Attiva il blocco archivio":"Disattiva il blocco archivio"))
+                    .setTitle(tr("Verifica per CartaScan"))
+                    .setSubtitle(tr(action==Action.UNLOCK?"Sblocca l’archivio":(action==Action.ENABLE?"Attiva il blocco archivio":"Disattiva il blocco archivio")))
                     .setAllowedAuthenticators(auth)
                     .build().authenticate(stop,host.getMainExecutor(),new BiometricPrompt.AuthenticationCallback(){
                         @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult success){
@@ -163,7 +165,7 @@ final class ArchiveGate {
                         }
                     });
             }else{
-                Intent intent=keyguard.createConfirmDeviceCredentialIntent("Verifica per CartaScan","Usa il blocco schermo del dispositivo.");
+                Intent intent=keyguard.createConfirmDeviceCredentialIntent(tr("Verifica per CartaScan"),tr("Usa il blocco schermo del dispositivo."));
                 if(intent==null){reject(action,"Blocco schermo di Android non disponibile.");return;}
                 awaitingCredential=true;
                 host.startActivityForResult(intent,CREDENTIAL_REQUEST);
@@ -216,7 +218,7 @@ final class ArchiveGate {
         if(action==Action.UNLOCK)unlocked=false;
         refresh();
         if(action!=Action.UNLOCK&&started&&mayShowArchive()&&!host.isFinishing()){
-            AlertDialog dialog=new AlertDialog.Builder(host).setMessage(message).setPositiveButton("OK",null).create();
+            AlertDialog dialog=new AlertDialog.Builder(host).setMessage(tr(message)).setPositiveButton("OK",null).create();
             settings=dialog;dialog.show();
         }
     }

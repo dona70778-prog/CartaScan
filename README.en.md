@@ -6,6 +6,10 @@ An original Android document scanner with an Italian interface, a **steel and si
 
 **[Download CartaScan 1.1.0 from GitHub](https://github.com/dona70778-prog/CartaScan/releases/tag/v1.1.0)** · Android 9 or later · `it.cartascan.app`
 
+## Preview: app language
+
+The 1.2 beta adds **Language** to the home screen for Italian or English. The OCR script is a separate setting; Android and Google scanning screens may follow the phone language.
+
 ## From photo to document
 
 1. **Scan** with Google ML Kit to crop borders, correct perspective, rotate and apply filters. Capture up to 20 pages per document. **Import photos** is an alternative using Android’s file picker. The Google Play Services scanning component may need an initial download.

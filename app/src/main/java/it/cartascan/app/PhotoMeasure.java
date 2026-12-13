@@ -29,7 +29,6 @@ import java.text.NumberFormat;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 import static it.cartascan.app.MeasureGeometry.Point;
 
@@ -59,9 +58,9 @@ final class PhotoMeasure {
                 return insets;
             });
         }
-        TextView heading=text(activity,"Misura dalla foto",21,INK,true);
+        TextView heading=text(activity,L10n.t(activity,"Misura dalla foto"),21,INK,true);
         root.addView(heading,new LinearLayout.LayoutParams(-1,-2));
-        TextView warning=text(activity,"Stima 2D: riferimento e oggetto sullo stesso piano, foto frontale. Non usare per misure di sicurezza, lavoro o acquisti.",12,MUTED,false);
+        TextView warning=text(activity,L10n.t(activity,"Stima 2D: riferimento e oggetto sullo stesso piano, foto frontale. Non usare per misure di sicurezza, lavoro o acquisti."),12,MUTED,false);
         root.addView(warning,new LinearLayout.LayoutParams(-1,-2));
         root.addView(view,new LinearLayout.LayoutParams(-1,0,1));
         view.result=text(activity,"",17,INK,true);
@@ -71,15 +70,15 @@ final class PhotoMeasure {
         view.hint.setMinHeight(dp(activity,33));
         root.addView(view.hint,new LinearLayout.LayoutParams(-1,-2));
         LinearLayout tabs=new LinearLayout(activity);
-        view.ref=button(activity,"Riferimento",()->view.select(Mode.CALIBRATION));
-        view.length=button(activity,"Distanza",()->view.select(Mode.LENGTH));
-        view.area=button(activity,"Area",()->view.select(Mode.AREA));
+        view.ref=button(activity,L10n.t(activity,"Riferimento"),()->view.select(Mode.CALIBRATION));
+        view.length=button(activity,L10n.t(activity,"Distanza"),()->view.select(Mode.LENGTH));
+        view.area=button(activity,L10n.t(activity,"Area"),()->view.select(Mode.AREA));
         equal(tabs,view.ref,view.length,view.area);root.addView(tabs);
         LinearLayout controls=new LinearLayout(activity);
-        view.calibrate=button(activity,"Lunghezza rif.",view::askReference);
-        view.undo=button(activity,"Annulla",view::undo);
-        view.clear=button(activity,"Azzera",view::clear);
-        Button close=button(activity,"Chiudi",dialog::dismiss);
+        view.calibrate=button(activity,L10n.t(activity,"Lunghezza rif."),view::askReference);
+        view.undo=button(activity,L10n.t(activity,"Annulla ultima"),view::undo);
+        view.clear=button(activity,L10n.t(activity,"Azzera"),view::clear);
+        Button close=button(activity,L10n.t(activity,"Chiudi"),dialog::dismiss);
         equal(controls,view.calibrate,view.undo,view.clear,close);root.addView(controls);
         view.refresh();
         dialog.setView(root,0,0,0,0);
@@ -123,7 +122,7 @@ final class PhotoMeasure {
         final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
         final ArrayList<Point> reference=new ArrayList<>(),segment=new ArrayList<>(),outline=new ArrayList<>();
         final ArrayDeque<State> history=new ArrayDeque<>();
-        final NumberFormat number=NumberFormat.getNumberInstance(Locale.ITALY);
+        final NumberFormat number;
         TextView hint,result;Button ref,length,area,undo,clear,calibrate;
         AlertDialog child;
         Mode mode=Mode.CALIBRATION;
@@ -132,9 +131,9 @@ final class PhotoMeasure {
         boolean tap;
 
         Measure(Activity a,Bitmap b){
-            super(a);activity=a;original=b;number.setMaximumFractionDigits(2);
+            super(a);activity=a;original=b;number=NumberFormat.getNumberInstance(L10n.locale(activity));number.setMaximumFractionDigits(2);
             setBackgroundColor(0xFFDAE8E3);setClickable(true);
-            setContentDescription("Foto: tocca i punti di riferimento o di misura.");
+            setContentDescription(L10n.t(activity,"Foto: tocca i punti di riferimento o di misura."));
         }
         @Override protected void onSizeChanged(int vw,int vh,int oldW,int oldH){
             int pad=dp(activity,8);
@@ -214,9 +213,9 @@ final class PhotoMeasure {
         void clear(){
             if(reference.isEmpty()&&segment.isEmpty()&&outline.isEmpty())return;
             AlertDialog confirm=new AlertDialog.Builder(activity)
-                .setTitle("Azzera tutte le misure?")
-                .setMessage("La foto non viene modificata.")
-                .setNegativeButton("Annulla",null).setPositiveButton("Azzera",(d,w)->{
+                .setTitle(L10n.t(activity,"Azzera tutte le misure?"))
+                .setMessage(L10n.t(activity,"La foto non viene modificata."))
+                .setNegativeButton(L10n.t(activity,"Annulla"),null).setPositiveButton(L10n.t(activity,"Azzera"),(d,w)->{
                     remember();reference.clear();segment.clear();outline.clear();
                     known=Double.NaN;mode=Mode.CALIBRATION;refresh();
                 }).create();
@@ -226,11 +225,11 @@ final class PhotoMeasure {
             ArrayList<Point> active=mode==Mode.CALIBRATION?reference:mode==Mode.LENGTH?segment:outline;
             if(mode!=Mode.AREA&&active.size()==2){
                 if(mode==Mode.CALIBRATION&&Double.isNaN(known)){askReference();return;}
-                hint.setText("I due punti sono impostati. Usa Annulla o Azzera per cambiarli.");return;
+                hint.setText(L10n.t(activity,"I due punti sono impostati. Usa Annulla o Azzera per cambiarli."));return;
             }
-            if(active.size()>=MAX_VERTICES){hint.setText("Limite: 32 vertici.");return;}
+            if(active.size()>=MAX_VERTICES){hint.setText(L10n.t(activity,"Limite: 32 vertici."));return;}
             if(!active.isEmpty()&&MeasureGeometry.distance(active.get(active.size()-1),p)<Math.max(4,dp(activity,7)/fit)){
-                hint.setText("Punti troppo vicini. Scegli un punto più distante.");return;
+                hint.setText(L10n.t(activity,"Punti troppo vicini. Scegli un punto più distante."));return;
             }
             remember();active.add(p);refresh();
             if(mode==Mode.CALIBRATION&&reference.size()==2)askReference();
@@ -238,14 +237,14 @@ final class PhotoMeasure {
         void askReference(){
             if(reference.size()!=2)return;
             EditText input=new EditText(activity);
-            input.setSingleLine(true);input.setHint("Esempio: 12,5");
+            input.setSingleLine(true);input.setHint(L10n.t(activity,"Esempio: 12,5"));
             input.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
             input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(16)});
-            if(Double.isFinite(known)){input.setText(Double.toString(known).replace('.',','));input.selectAll();}
+            if(Double.isFinite(known)){input.setText(L10n.isEnglish(activity)?Double.toString(known):Double.toString(known).replace('.',','));input.selectAll();}
             AlertDialog edit=new AlertDialog.Builder(activity)
-                .setTitle("Distanza reale tra R1 e R2 (cm)")
-                .setMessage("Usa una lunghezza che conosci già, nello stesso piano dell’oggetto.")
-                .setView(input).setNegativeButton("Annulla",null).setPositiveButton("Imposta",null).create();
+                .setTitle(L10n.t(activity,"Distanza reale tra R1 e R2 (cm)"))
+                .setMessage(L10n.t(activity,"Usa una lunghezza che conosci già, nello stesso piano dell’oggetto."))
+                .setView(input).setNegativeButton(L10n.t(activity,"Annulla"),null).setPositiveButton(L10n.t(activity,"Imposta"),null).create();
             edit.setOnShowListener(d->{
                 input.requestFocus();
                 Window w=edit.getWindow();
@@ -256,7 +255,7 @@ final class PhotoMeasure {
                     try{value=raw.matches("[0-9]+(?:\\.[0-9]+)?")?Double.parseDouble(raw):Double.NaN;}
                     catch(NumberFormatException e){value=Double.NaN;}
                     if(!Double.isFinite(value)||value<.01||value>100000){
-                        input.setError("Inserisci da 0,01 a 100.000 cm, senza separatori delle migliaia.");return;
+                        input.setError(L10n.t(activity,"Inserisci da 0,01 a 100.000 cm, senza separatori delle migliaia."));return;
                     }
                     remember();known=value;mode=Mode.LENGTH;refresh();edit.dismiss();
                 });
@@ -269,7 +268,7 @@ final class PhotoMeasure {
         }
         void dismissChild(){AlertDialog dlg=child;child=null;if(dlg!=null)dlg.dismiss();}
         private String qty(double value,String unit){
-            if(value<.01)return "< 0,01 "+unit;
+            if(value<.01)return "< "+number.format(.01)+" "+unit;
             return number.format(value)+" "+unit;
         }
         void refresh(){
@@ -281,21 +280,21 @@ final class PhotoMeasure {
             style(length,mode==Mode.LENGTH,BLUE);style(area,mode==Mode.AREA,GREEN);
             switch(mode){
                 case CALIBRATION:
-                    hint.setText(reference.size()<2?"Tocca due estremi ben distanti di una lunghezza nota.":"Imposta in centimetri la distanza reale tra i due punti arancioni.");
-                    result.setText(Double.isNaN(scale)?"Imposta il riferimento":"Riferimento: "+qty(known,"cm"));break;
+                    hint.setText(reference.size()<2?L10n.t(activity,"Tocca due estremi ben distanti di una lunghezza nota."):L10n.t(activity,"Imposta in centimetri la distanza reale tra i due punti arancioni."));
+                    result.setText(Double.isNaN(scale)?L10n.t(activity,"Imposta il riferimento"):L10n.t(activity,"Riferimento: ")+qty(known,"cm"));break;
                 case LENGTH:
-                    hint.setText("Tocca i due estremi della distanza da stimare.");
-                    result.setText(Double.isNaN(scale)?"Prima calibra il riferimento":segment.size()!=2?"Distanza stimata: —":
-                        "Distanza stimata: "+qty(scale*MeasureGeometry.distance(segment.get(0),segment.get(1)),"cm"));break;
+                    hint.setText(L10n.t(activity,"Tocca i due estremi della distanza da stimare."));
+                    result.setText(Double.isNaN(scale)?L10n.t(activity,"Prima calibra il riferimento"):segment.size()!=2?L10n.t(activity,"Distanza stimata: —"):
+                        L10n.t(activity,"Distanza stimata: ")+qty(scale*MeasureGeometry.distance(segment.get(0),segment.get(1)),"cm"));break;
                 case AREA:
-                    hint.setText("Tocca, in ordine, i vertici del contorno. Non incrociare i lati.");
+                    hint.setText(L10n.t(activity,"Tocca, in ordine, i vertici del contorno. Non incrociare i lati."));
                     double pixelArea=MeasureGeometry.area(outline);
-                    if(Double.isNaN(scale))result.setText("Prima calibra il riferimento");
-                    else if(outline.size()<3)result.setText("Area stimata: —");
-                    else if(Double.isNaN(pixelArea))result.setText("Contorno non valido: controlla i vertici");
+                    if(Double.isNaN(scale))result.setText(L10n.t(activity,"Prima calibra il riferimento"));
+                    else if(outline.size()<3)result.setText(L10n.t(activity,"Area stimata: —"));
+                    else if(Double.isNaN(pixelArea))result.setText(L10n.t(activity,"Contorno non valido: controlla i vertici"));
                     else {
                         double cm2=pixelArea*scale*scale;
-                        result.setText("Area stimata: "+(cm2>=10000?qty(cm2/10000,"m²"):qty(cm2,"cm²")));
+                        result.setText(L10n.t(activity,"Area stimata: ")+(cm2>=10000?qty(cm2/10000,"m²"):qty(cm2,"cm²")));
                     }
                     break;
             }

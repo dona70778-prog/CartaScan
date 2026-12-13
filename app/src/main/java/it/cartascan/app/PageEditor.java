@@ -58,7 +58,7 @@ final class PageEditor {
             });
         }
         TextView title=new TextView(activity);
-        title.setText("Modifica pagina");
+        title.setText(L10n.t(activity,"Modifica pagina"));
         title.setTextSize(20);
         title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
         title.setTextColor(INK);
@@ -74,27 +74,27 @@ final class PageEditor {
         root.addView(hint,new LinearLayout.LayoutParams(-1,-2));
         preview.hint=hint;
         LinearLayout tools=row(activity);
-        Button sign=button(activity,"Firma",()->preview.select(Tool.SIGN));
-        Button text=button(activity,"Testo",()->preview.prompt(Tool.TEXT));
-        Button watermark=button(activity,"Filigrana",()->preview.prompt(Tool.WATERMARK));
-        Button redact=button(activity,"Oscura",()->preview.select(Tool.REDACT));
+        Button sign=button(activity,L10n.t(activity,"Firma"),()->preview.select(Tool.SIGN));
+        Button text=button(activity,L10n.t(activity,"Testo"),()->preview.prompt(Tool.TEXT));
+        Button watermark=button(activity,L10n.t(activity,"Filigrana"),()->preview.prompt(Tool.WATERMARK));
+        Button redact=button(activity,L10n.t(activity,"Oscura"),()->preview.select(Tool.REDACT));
         equal(tools,sign,text,watermark,redact);
         root.addView(tools);
         LinearLayout end=row(activity);
-        Button undo=button(activity,"Annulla ultimo",preview::undo);
-        Button cancel=button(activity,"Esci",dialog::cancel);
-        Button save=button(activity,"Crea copia",()->{
+        Button undo=button(activity,L10n.t(activity,"Annulla ultimo"),preview::undo);
+        Button cancel=button(activity,L10n.t(activity,"Esci"),dialog::cancel);
+        Button save=button(activity,L10n.t(activity,"Crea copia"),()->{
             if(preview.changes.isEmpty())return;
             AlertDialog.Builder decision=new AlertDialog.Builder(activity)
-                .setTitle("Crea una copia modificata?")
+                .setTitle(L10n.t(activity,"Crea una copia modificata?"))
                 .setMessage(preview.hasRedaction()
-                    ?"La copia avrà i riquadri neri impressi nell’immagine. L’originale non cambia: per condividere i dati oscurati, usa solo la copia."
-                    :"Firma, testo e filigrana saranno impressi nella copia. L’originale non cambia.");
-            AlertDialog confirmation=decision.setNegativeButton("Resta qui",null).setPositiveButton("Crea copia",(d,which)->{
+                    ?L10n.t(activity,"La copia avrà i riquadri neri impressi nell’immagine. L’originale non cambia: per condividere i dati oscurati, usa solo la copia.")
+                    :L10n.t(activity,"Firma, testo e filigrana saranno impressi nella copia. L’originale non cambia."));
+            AlertDialog confirmation=decision.setNegativeButton(L10n.t(activity,"Resta qui"),null).setPositiveButton(L10n.t(activity,"Crea copia"),(d,which)->{
                 Bitmap output;
                 try{output=preview.flatten();}
                 catch(OutOfMemoryError e){
-                    preview.showChild(new AlertDialog.Builder(activity).setMessage("Memoria insufficiente per creare la copia.").setPositiveButton("OK",null).create());
+                    preview.showChild(new AlertDialog.Builder(activity).setMessage(L10n.t(activity,"Memoria insufficiente per creare la copia.")).setPositiveButton("OK",null).create());
                     return;
                 }
                 try{onEdited.accept(output);}
@@ -208,7 +208,7 @@ final class PageEditor {
             super(activity);
             this.activity=activity;this.original=original;width=original.getWidth();height=original.getHeight();
             setBackgroundColor(0xFFDAE8E3);
-            setContentDescription("Anteprima da modificare. Usa i comandi Firma, Testo, Filigrana e Oscura.");
+            setContentDescription(L10n.t(activity,"Anteprima da modificare. Usa i comandi Firma, Testo, Filigrana e Oscura."));
             setClickable(true);
         }
 
@@ -228,15 +228,15 @@ final class PageEditor {
         void prompt(Tool next){
             EditText input=new EditText(activity);
             input.setSingleLine(true);input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(80)});
-            input.setHint(next==Tool.TEXT?"Scrivi un’annotazione":"Esempio: COPIA");
-            if(next==Tool.WATERMARK){input.setText("COPIA");input.selectAll();}
+            input.setHint(next==Tool.TEXT?L10n.t(activity,"Scrivi un’annotazione"):L10n.t(activity,"Esempio: COPIA"));
+            if(next==Tool.WATERMARK){input.setText(L10n.t(activity,"COPIA"));input.selectAll();}
             final AlertDialog edit=new AlertDialog.Builder(activity)
-                .setTitle(next==Tool.TEXT?"Aggiungi testo":"Aggiungi filigrana")
-                .setView(input).setNegativeButton("Annulla",null).setPositiveButton("Inserisci",null).create();
+                .setTitle(next==Tool.TEXT?L10n.t(activity,"Aggiungi testo"):L10n.t(activity,"Aggiungi filigrana"))
+                .setView(input).setNegativeButton(L10n.t(activity,"Annulla"),null).setPositiveButton(L10n.t(activity,"Inserisci"),null).create();
             edit.setOnShowListener(d->edit.getButton(Dialog.BUTTON_POSITIVE).setOnClickListener(v->{
                 String value=input.getText().toString().trim();
-                if(value.isEmpty()){input.setError("Inserisci un testo");return;}
-                if(changes.size()>=MAX_CHANGES){input.setError("Troppe modifiche a questa pagina");return;}
+                if(value.isEmpty()){input.setError(L10n.t(activity,"Inserisci un testo"));return;}
+                if(changes.size()>=MAX_CHANGES){input.setError(L10n.t(activity,"Troppe modifiche a questa pagina"));return;}
                 select(next);
                 selected=new Label(next,value,width,height,width/2f,height/2f);
                 addMark(selected);refresh();edit.dismiss();
@@ -266,10 +266,10 @@ final class PageEditor {
         boolean hasRedaction(){for(Mark m:changes)if(m instanceof Block)return true;return false;}
         void refresh(){
             if(hint!=null)switch(tool){
-                case SIGN:hint.setText("Firma: disegna direttamente sulla pagina. Non è una firma digitale.");break;
-                case TEXT:hint.setText("Testo: tocca o trascina sulla pagina per spostare l’ultima annotazione.");break;
-                case WATERMARK:hint.setText("Filigrana: tocca o trascina sulla pagina per spostarla.");break;
-                case REDACT:hint.setText("Oscura: trascina un riquadro che copra interamente il dato, con margine.");break;
+                case SIGN:hint.setText(L10n.t(activity,"Firma: disegna direttamente sulla pagina. Non è una firma digitale."));break;
+                case TEXT:hint.setText(L10n.t(activity,"Testo: tocca o trascina sulla pagina per spostare l’ultima annotazione."));break;
+                case WATERMARK:hint.setText(L10n.t(activity,"Filigrana: tocca o trascina sulla pagina per spostarla."));break;
+                case REDACT:hint.setText(L10n.t(activity,"Oscura: trascina un riquadro che copra interamente il dato, con margine."));break;
             }
             if(undo!=null)undo.setEnabled(live!=null||!history.isEmpty());
             if(save!=null)save.setEnabled(live==null&&!changes.isEmpty());
@@ -318,7 +318,7 @@ final class PageEditor {
                 float x=ux(screenX),y=uy(screenY);
                 boolean label=tool==Tool.TEXT||tool==Tool.WATERMARK;
                 if(label&&selected==null)return false;
-                if(!label&&changes.size()>=MAX_CHANGES){hint.setText("Limite modifiche: annulla l’ultima o crea la copia.");return true;}
+                if(!label&&changes.size()>=MAX_CHANGES){hint.setText(L10n.t(activity,"Limite modifiche: annulla l’ultima o crea la copia."));return true;}
                 pointer=e.getPointerId(0);
                 if(label){
                     oldX=selected.x;oldY=selected.y;live=selected;selected.x=x;selected.y=y;

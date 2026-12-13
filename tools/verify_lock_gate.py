@@ -3,6 +3,7 @@ import subprocess, tempfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 STUBS={
+  'L10n.java': 'package it.cartascan.app; import android.content.Context; final class L10n { static String t(Context c,String italian){return italian;} }',
   "android/content/Context.java": "package android.content; public class Context { public static final int MODE_PRIVATE=0; }",
   "android/content/Intent.java": "package android.content; public class Intent {}",
   "android/content/SharedPreferences.java": "package android.content; public class SharedPreferences { public boolean enabled; public boolean getBoolean(String k,boolean b){return enabled;} public Editor edit(){return new Editor();} public class Editor {boolean next; public Editor putBoolean(String k,boolean b){next=b;return this;} public boolean commit(){enabled=next;return true;} }}",

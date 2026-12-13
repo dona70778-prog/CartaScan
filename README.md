@@ -6,6 +6,10 @@ Scanner di documenti originale in italiano, con una home in **grigio acciaio e a
 
 **[Scarica CartaScan 1.1.0 da GitHub](https://github.com/dona70778-prog/CartaScan/releases/tag/v1.1.0)** · Android 9 o successivo · `it.cartascan.app`
 
+## Funzione in prova: lingua dell’app
+
+La 1.2 beta aggiunge **Lingua** nella home per scegliere italiano o inglese. La scrittura OCR è un’impostazione separata; gli strumenti di sistema o di scansione Google possono seguire la lingua del telefono.
+
 ## Da una foto a un documento
 
 1. **Scansiona** con Google ML Kit per ritagliare i bordi, correggere la prospettiva, ruotare e applicare filtri. Puoi acquisire fino a 20 pagine. In alternativa, usa **Importa foto** con il selettore di Android. Il componente di scansione di Google Play Services può richiedere Internet al primo utilizzo.
