@@ -25,7 +25,7 @@ Scanner di documenti originale in italiano, separato da iScanner e AppTecnico. N
 
 La home riunisce scansione, importazione e ricerca nell’archivio. **Scansiona QR** apre la fotocamera tramite Google Play Services, senza creare un documento. Mostra il contenuto come testo e permette di copiarlo; non apre né registra automaticamente collegamenti. Al primo avvio il componente Google Code Scanner può richiedere Internet. La lettura da immagini già importate rimane disponibile. [Documentazione Google](https://developers.google.com/ml-kit/vision/barcode-scanning/code-scanner).
 
-## Novità della 1.1 beta
+## Novità della 1.1
 
 La home usa una palette grigio acciaio e argento con icone illustrate originali per scanner, QR, importazione, documenti, backup e archivio. I pulsanti mantengono le etichette; Aggiorna resta arancione in alto a destra. In home, Word, Excel e PowerPoint aprono direttamente la scelta di una scansione per quel formato.
 
