@@ -103,7 +103,7 @@ final class ArchiveGate {
         TextView title=new TextView(host);
         title.setText("Archivio bloccato");
         title.setTextSize(24);title.setGravity(Gravity.START);
-        title.setTextColor(0xff173338);
+        title.setTextColor(0xff232831);
         block.addView(title);
         TextView message=new TextView(host);
         String guidance;
@@ -111,7 +111,7 @@ final class ArchiveGate {
         else if(request!=null)guidance="Completa la verifica di Android.";
         else guidance=detail!=null?detail:"Verifica la tua identità con il blocco schermo di Android.";
         message.setText(guidance);
-        message.setPadding(0,p,0,p);message.setTextSize(16);message.setTextColor(0xff29494b);
+        message.setPadding(0,p,0,p);message.setTextSize(16);message.setTextColor(0xff515b68);
         block.addView(message);
         Button button=new Button(host);
         button.setAllCaps(false);button.setMinHeight(dp(48));

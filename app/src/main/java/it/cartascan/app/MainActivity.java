@@ -21,6 +21,11 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning;
 import com.google.mlkit.vision.common.InputImage;
 import com.google.mlkit.vision.text.TextRecognition;
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
+import com.google.mlkit.vision.text.TextRecognizer;
+import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions;
+import com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions;
+import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions;
+import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions;
 import com.google.android.gms.tasks.Tasks;
 import org.json.*;
 import java.io.*;
@@ -33,8 +38,8 @@ import java.util.regex.Pattern;
 
 public final class MainActivity extends Activity {
     private static final int SCAN=1, IMPORT=2, EXPORT=3, IMPORT_PDF=4, EXPORT_TXT=5, EXPORT_SEARCHABLE=6, BACKUP_IN=7, BACKUP_OUT=8, LIMIT=20;
-    private static final int INK=0xff173338, PETROL=0xff133c43, GREEN=0xff176760,
-        PAPER=0xfff1f6f4, WHITE=0xffffffff, MUTED=0xff4a6668, ORANGE=0xffffba7b;
+    private static final int INK=0xff232831, STEEL=0xff363d47, SLATE=0xff465260,
+        PAPER=0xffeff1f4, WHITE=0xffffffff, MUTED=0xff515b68, ORANGE=0xffffbe80;
     private static final Pattern ID=Pattern.compile("[0-9a-f-]{36}");
     private final ExecutorService queue=Executors.newSingleThreadExecutor();
     private File library;
@@ -46,6 +51,10 @@ public final class MainActivity extends Activity {
     private ScrollView scroll;
     private android.app.ProgressDialog progress;
     private String current, pending, scanAppend, searchableDraft;
+    private String scanType;
+    private int scanRequired;
+    private int activeScript;
+    private static final String[] OCR_SCRIPTS={"Latino · italiano e altre lingue","Cinese","Giapponese","Coreano","Devanagari · ad es. hindi"};
     private int page;
     private boolean busy;
 
@@ -66,7 +75,8 @@ public final class MainActivity extends Activity {
         library=new File(getFilesDir(),"documents");
         library.mkdirs();
         gate=new ArchiveGate(this,this::render);
-        if(b!=null){current=b.getString("current");pending=b.getString("pending");scanAppend=b.getString("scanAppend");searchableDraft=b.getString("searchableDraft");page=b.getInt("page");}
+        activeScript=Math.max(0,Math.min(OCR_SCRIPTS.length-1,getPreferences(MODE_PRIVATE).getInt("ocr_script",0)));
+        if(b!=null){current=b.getString("current");pending=b.getString("pending");scanAppend=b.getString("scanAppend");scanType=b.getString("scanType");scanRequired=b.getInt("scanRequired");searchableDraft=b.getString("searchableDraft");page=b.getInt("page");}
         render();
     }
 
@@ -74,7 +84,7 @@ public final class MainActivity extends Activity {
     @Override protected void onStop(){if(gate!=null&&gate.isEnabled())hidePrivateDialogs();if(gate!=null)gate.onStop();super.onStop();}
 
     @Override public void onSaveInstanceState(Bundle b) {
-        super.onSaveInstanceState(b);b.putString("current",current);b.putString("pending",pending);b.putString("scanAppend",scanAppend);b.putString("searchableDraft",searchableDraft);b.putInt("page",page);
+        super.onSaveInstanceState(b);b.putString("current",current);b.putString("pending",pending);b.putString("scanAppend",scanAppend);b.putString("scanType",scanType);b.putInt("scanRequired",scanRequired);b.putString("searchableDraft",searchableDraft);b.putInt("page",page);
     }
     @Override public void onDestroy() {
         hidePrivateDialogs();clearBackupPassword();if(gate!=null)gate.close();
@@ -89,6 +99,12 @@ public final class MainActivity extends Activity {
         GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;
     }
     private LinearLayout col(){LinearLayout x=new LinearLayout(this);x.setOrientation(1);return x;}
+    private GradientDrawable brushedSteel(int radius){
+        GradientDrawable shade=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            new int[]{0xff535f6c,0xff444e59,0xff303740});
+        shade.setCornerRadius(dp(radius));
+        return shade;
+    }
     private TextView text(String s,int size,int color,boolean bold){
         TextView x=new TextView(this);x.setText(s);x.setTextColor(color);x.setTextSize(size);x.setLineSpacing(dp(2),1);
         if(bold)x.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return x;
@@ -98,9 +114,9 @@ public final class MainActivity extends Activity {
     }
     private Button btn(String label, boolean primary,Runnable action){
         Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setTextSize(15);
-        b.setMinHeight(dp(48));b.setTextColor(primary?WHITE:PETROL);
+        b.setMinHeight(dp(48));b.setTextColor(primary?WHITE:STEEL);
         b.setBackground(new android.graphics.drawable.RippleDrawable(
-            android.content.res.ColorStateList.valueOf(0x35a5baae),round(primary?GREEN:0xffe3eeeb,12),null));
+            android.content.res.ColorStateList.valueOf(0x30798b9c),primary?brushedSteel(12):round(0xffe4e8ed,12),null));
         b.setPadding(dp(10),dp(8),dp(10),dp(8));b.setOnClickListener(v->{if(!busy&&mayShow())action.run();});return b;
     }
     private void row(LinearLayout box,Button... buttons){
@@ -120,7 +136,7 @@ public final class MainActivity extends Activity {
         setContentView(root);
         LinearLayout head=new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);head.setGravity(Gravity.CENTER_VERTICAL);
-        head.setPadding(dp(16),dp(12),dp(16),dp(12));head.setBackgroundColor(PETROL);
+        head.setPadding(dp(16),dp(12),dp(16),dp(12));head.setBackground(brushedSteel(0));
         ImageView mark=new ImageView(this);
         mark.setImageResource(R.drawable.ic_scan);
         mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -132,9 +148,9 @@ public final class MainActivity extends Activity {
         add(title,text(current==null?"Il tuo scanner":"Documento",22,WHITE,true),2);
         if(mayShow()){
             Button update=btn("Aggiorna",false,()->CartaUpdate.show(this));
-            update.setTextColor(PETROL);
+            update.setTextColor(STEEL);
             update.setBackground(new android.graphics.drawable.RippleDrawable(
-                android.content.res.ColorStateList.valueOf(0x33133c43),round(ORANGE,12),null));
+                android.content.res.ColorStateList.valueOf(0x33303c47),round(ORANGE,12),null));
             update.setPadding(dp(12),dp(6),dp(12),dp(6));
             LinearLayout.LayoutParams right=new LinearLayout.LayoutParams(-2,-2);
             right.leftMargin=dp(10);head.addView(update,right);
@@ -148,13 +164,15 @@ public final class MainActivity extends Activity {
             try{detail(read(current)); return;}catch(Exception e){current=null;info("Documento non disponibile.");}
         }
         LinearLayout capture=surface();
-        add(capture,text("NUOVO DOCUMENTO",12,GREEN,true),0);
-        add(capture,text("Scansiona e conserva.",25,INK,true),5);
+        add(capture,text("NUOVO DOCUMENTO",12,SLATE,true),0);
+        add(capture,text("Scansiona un foglio",25,INK,true),5);
         add(capture,text("Inquadra la pagina e controlla il ritaglio prima di salvare.",15,MUTED,false),5);
-        add(capture,btn("Scansiona documento",true,()->scan(null,LIMIT)),15);
-        row(capture,btn("Scansiona QR",false,this::scanLiveQr),btn("Importa file",false,this::pickFileMenu));
+        add(capture,illustratedAction(R.drawable.cartoon_scan,"Scansiona documento",true,()->scan(null,LIMIT)),15);
+        illustratedRow(capture,illustratedAction(R.drawable.cartoon_qr,"Scansiona QR",false,this::scanLiveQr),
+            illustratedAction(R.drawable.cartoon_import,"Importa file",false,this::pickFileMenu));
         add(body,capture,0);
-        row(body,btn("Fronte e retro",false,()->scan(null,2)),btn("Protezione e backup",false,this::archiveSettings));
+        illustratedRow(body,illustratedAction(R.drawable.cartoon_id,"Documenti d’identità",false,this::idScanMenu),
+            illustratedAction(R.drawable.cartoon_backup,"Protezione e backup",false,this::archiveSettings));
         add(body,text("Le scansioni restano sul dispositivo.",13,MUTED,false),12);
         add(body,text("Archivio",22,INK,true),25);
         add(body,text("Ritrova le scansioni per nome o cartella.",14,MUTED,false),4);
@@ -189,7 +207,7 @@ public final class MainActivity extends Activity {
         LinearLayout metadata=surface();
         add(metadata,text(d.name,22,INK,true),0);
         if(!d.folder.isEmpty())add(metadata,text(d.folder,14,MUTED,false),4);
-        add(metadata,text("PAGINA "+(page+1)+" / "+d.sheets.size(),13,GREEN,true),7);
+        add(metadata,text("PAGINA "+(page+1)+" / "+d.sheets.size(),13,SLATE,true),7);
         add(body,metadata,12);
         ImageView preview=new ImageView(this);preview.setBackground(round(WHITE,12));preview.setContentDescription("Anteprima della pagina "+(page+1));
         preview.setScaleType(ImageView.ScaleType.FIT_CENTER);preview.setImageBitmap(bitmap(d,sheet,800));
@@ -214,6 +232,8 @@ public final class MainActivity extends Activity {
         add(body,btn("Salva PDF",true,()->pickPdfMode(d,false)),12);
         row(body,btn("Condividi PDF",false,()->pickPdfMode(d,true)),btn("Condividi JPG",false,()->jpg(d,sheet)));
         row(body,btn("Unisci documenti",false,()->mergePicker(d)),btn("Esporta Office",false,()->office(d)));
+        illustratedRow(body,illustratedAction(R.drawable.cartoon_scan,"Scrittura OCR",false,this::ocrScriptPicker),
+            illustratedAction(R.drawable.cartoon_tools,"Strumenti foto",false,()->photoTools(d,sheet)));
         add(body,btn("Elimina documento",false,()->confirm("Eliminare il documento e le pagine?",()->run("Eliminazione…",()->{
             deleteTree(d.dir);return null;
         },x->{current=null;render();}))),12);
@@ -237,8 +257,22 @@ public final class MainActivity extends Activity {
     private void confirm(String s,Runnable action){showDialog(new AlertDialog.Builder(this).setMessage(s).setNegativeButton("Annulla",null).setPositiveButton("Elimina",(d,w)->action.run()));}
     private void info(String s){if(mayShow()&&!isFinishing()&&!isDestroyed())showDialog(new AlertDialog.Builder(this).setMessage(s).setPositiveButton("OK",null));}
 
-    private void scan(String append,int limit){
-        busy=true;scanAppend=append;
+    private void idScanMenu(){
+        String[] options={"Carta d’identità · fronte e retro","Passaporto · pagina dei dati"};
+        showDialog(new AlertDialog.Builder(this).setTitle("Documenti d’identità")
+            .setItems(options,(dialog,selected)->{
+                String label=selected==0?"Carta d’identità":"Passaporto";
+                int required=selected==0?2:1;
+                showDialog(new AlertDialog.Builder(this).setTitle(label)
+                    .setMessage(selected==0?"Scansiona prima il fronte e poi il retro. Foto e dati restano nell’archivio locale.":"Scansiona la sola pagina dei dati. Non viene eseguita alcuna verifica d’identità.")
+                    .setNegativeButton("Annulla",null)
+                    .setPositiveButton("Scansiona",(confirm,which)->scan(null,required,label,required)));
+            }).setNegativeButton("Annulla",null));
+    }
+
+    private void scan(String append,int limit){scan(append,limit,null,0);}
+    private void scan(String append,int limit,String type,int required){
+        busy=true;scanAppend=append;scanType=type;scanRequired=required;
         GmsDocumentScannerOptions options=new GmsDocumentScannerOptions.Builder()
             .setGalleryImportAllowed(true).setPageLimit(limit)
             .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
@@ -260,7 +294,9 @@ public final class MainActivity extends Activity {
         if(request==BACKUP_IN||request==BACKUP_OUT){
             backupResult(request==BACKUP_IN,result==RESULT_OK&&data!=null?data.getData():null);return;
         }
-        if(request==SCAN)busy=false;
+        final String completedType=request==SCAN?scanType:null;
+        final int completedRequired=request==SCAN?scanRequired:0;
+        if(request==SCAN){busy=false;scanType=null;scanRequired=0;}
         if(request==EXPORT_SEARCHABLE){
             String draft=searchableDraft;searchableDraft=null;
             if(draft!=null&&result==RESULT_OK&&data!=null&&data.getData()!=null)exportPreparedPdf(data.getData(),draft);
@@ -290,7 +326,13 @@ public final class MainActivity extends Activity {
         if(uris.isEmpty()){info("Nessuna pagina ricevuta.");return;}
         String append=request==IMPORT?current:scanAppend;
         if(request==SCAN)scanAppend=null;
-        run("Salvataggio delle pagine…",()->store(uris,append),this::open);
+        if(completedRequired>0&&uris.size()!=completedRequired){
+            String expected=completedRequired==2?"fronte e retro (due pagine)":"una sola pagina";
+            if(mayShow())info("Servono "+expected+". Nessuna scansione parziale è stata salvata.");
+            else Toast.makeText(this,"Documento incompleto: nessuna pagina salvata.",Toast.LENGTH_LONG).show();
+            return;
+        }
+        run("Salvataggio delle pagine.",()->store(uris,append,completedType),this::open);
     }
 
     private Doc read(String id) throws Exception {
@@ -313,8 +355,8 @@ public final class MainActivity extends Activity {
         try{stream.write(j.toString().getBytes(StandardCharsets.UTF_8));dst.finishWrite(stream);}
         catch(Exception e){dst.failWrite(stream);throw e;}
     }
-    private String store(List<Uri> uris,String id) throws Exception {
-        Doc d=id==null?new Doc(new File(library,UUID.randomUUID().toString()),"Scansione "+new SimpleDateFormat("dd-MM-yyyy HH.mm",Locale.ITALY).format(new Date())):read(id);
+    private String store(List<Uri> uris,String id,String namePrefix) throws Exception {
+        Doc d=id==null?new Doc(new File(library,UUID.randomUUID().toString()),(namePrefix==null?"Scansione":namePrefix)+" "+new SimpleDateFormat("dd-MM-yyyy HH.mm",Locale.ITALY).format(new Date())):read(id);
         if(d.sheets.size()+uris.size()>LIMIT)throw new IOException("Puoi salvare al massimo "+LIMIT+" pagine in un documento.");
         if(id==null&&!d.dir.mkdir())throw new IOException("Spazio non disponibile.");
         ArrayList<File> created=new ArrayList<>();
@@ -415,10 +457,31 @@ public final class MainActivity extends Activity {
         i.putExtra(Intent.EXTRA_STREAM,u);i.setClipData(ClipData.newRawUri("Documento",u));i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         startActivity(Intent.createChooser(i,"Condividi documento"));
     }
+    private void ocrScriptPicker(){
+        showDialog(new AlertDialog.Builder(this).setTitle("Scrittura da riconoscere")
+            .setSingleChoiceItems(OCR_SCRIPTS,activeScript,(dialog,which)->{
+                activeScript=which;
+                getPreferences(MODE_PRIVATE).edit().putInt("ocr_script",which).apply();
+                dialog.dismiss();
+                Toast.makeText(this,"OCR: "+OCR_SCRIPTS[which],Toast.LENGTH_LONG).show();
+            }).setNegativeButton("Chiudi",null));
+    }
+
+    private static TextRecognizer recognizerFor(int script){
+        switch(script){
+            case 1:return TextRecognition.getClient(new ChineseTextRecognizerOptions.Builder().build());
+            case 2:return TextRecognition.getClient(new JapaneseTextRecognizerOptions.Builder().build());
+            case 3:return TextRecognition.getClient(new KoreanTextRecognizerOptions.Builder().build());
+            case 4:return TextRecognition.getClient(new DevanagariTextRecognizerOptions.Builder().build());
+            default:return TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+        }
+    }
+
     private void ocr(Doc d){
+        final int script=activeScript;
         run("Lettura testo sul dispositivo…",()->{
             StringBuilder t=new StringBuilder();int number=0;
-            try(var recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)){
+            try(var recognizer=recognizerFor(script)){
                 for(Sheet s:d.sheets){
                     Bitmap b=bitmap(d,s,2400);
                     try{
@@ -441,7 +504,7 @@ public final class MainActivity extends Activity {
 
     private void pickPdfMode(Doc d,boolean sharing){
         showDialog(new AlertDialog.Builder(this).setTitle(sharing?"Condividi PDF":"Salva PDF")
-            .setItems(new String[]{"PDF ricercabile · riconosce il testo","PDF immagine · senza OCR","PDF immagine con password"},(dialog,which)->{
+            .setItems(new String[]{"PDF ricercabile · OCR latino","PDF immagine · senza OCR","PDF immagine con password"},(dialog,which)->{
                 if(which==0)searchable(d,sharing);
                 else if(which==2)passwordPdf(d,sharing);
                 else if(sharing)pdf(d,null);
@@ -645,6 +708,42 @@ public final class MainActivity extends Activity {
         return java.text.Normalizer.normalize(text,java.text.Normalizer.Form.NFD)
             .replaceAll("\\p{M}","").toLowerCase(Locale.ROOT).trim();
     }
+    private View illustratedAction(int icon,String label,boolean primary,Runnable action){
+        LinearLayout card=new LinearLayout(this);
+        card.setOrientation(primary?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
+        card.setGravity(primary?Gravity.CENTER_VERTICAL:Gravity.CENTER);
+        card.setPadding(dp(9),dp(8),dp(9),dp(8));card.setMinimumHeight(dp(primary?66:92));
+        card.setBackground(new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x38798b9c),primary?brushedSteel(14):round(WHITE,14),null));
+        ImageView image=new ImageView(this);image.setImageResource(icon);
+        image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        int size=dp(primary?51:45);
+        LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(size,size);
+        if(primary)ip.rightMargin=dp(9);
+        card.addView(image,ip);
+        TextView t=text(label,primary?16:14,primary?WHITE:STEEL,true);
+        t.setGravity(primary?Gravity.START:Gravity.CENTER);
+        t.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(primary?0:-1,-2,primary?1:0);
+        if(!primary)tp.topMargin=dp(4);
+        card.addView(t,tp);
+        card.setContentDescription(label);card.setFocusable(true);
+        card.setOnClickListener(v->{if(!busy&&mayShow())action.run();});
+        card.setAccessibilityDelegate(new View.AccessibilityDelegate(){
+            @Override public void onInitializeAccessibilityNodeInfo(View host,android.view.accessibility.AccessibilityNodeInfo node){
+                super.onInitializeAccessibilityNodeInfo(host,node);node.setClassName(Button.class.getName());
+            }
+        });
+        return card;
+    }
+    private void illustratedRow(LinearLayout parent,View left,View right){
+        LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setBaselineAligned(false);
+        row.addView(left,new LinearLayout.LayoutParams(0,-1,1));
+        LinearLayout.LayoutParams pos=new LinearLayout.LayoutParams(0,-1,1);pos.leftMargin=dp(8);
+        row.addView(right,pos);add(parent,row,8);
+    }
+
     private LinearLayout surface(){
         LinearLayout box=col();box.setPadding(dp(16),dp(15),dp(16),dp(15));box.setBackground(round(WHITE,17));
         return box;
@@ -659,15 +758,15 @@ public final class MainActivity extends Activity {
         LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.HORIZONTAL);card.setGravity(Gravity.CENTER_VERTICAL);
         card.setMinimumHeight(dp(62));card.setPadding(dp(12),dp(10),dp(12),dp(10));
         card.setBackground(new android.graphics.drawable.RippleDrawable(
-            android.content.res.ColorStateList.valueOf(0x35a5baae),round(WHITE,13),null));
-        TextView glyph=text("▤",21,GREEN,true);glyph.setGravity(Gravity.CENTER);glyph.setBackground(round(0xffe3eeeb,9));
+            android.content.res.ColorStateList.valueOf(0x30798b9c),round(WHITE,13),null));
+        ImageView glyph=new ImageView(this);glyph.setImageResource(R.drawable.cartoon_folder);
         glyph.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        LinearLayout.LayoutParams tile=new LinearLayout.LayoutParams(dp(39),dp(39));tile.rightMargin=dp(11);card.addView(glyph,tile);
+        LinearLayout.LayoutParams tile=new LinearLayout.LayoutParams(dp(43),dp(43));tile.rightMargin=dp(11);card.addView(glyph,tile);
         LinearLayout info=col();card.addView(info,new LinearLayout.LayoutParams(0,-2,1));
         add(info,text(doc.name,16,INK,true),0);
         String p=doc.sheets.size()+(doc.sheets.size()==1?" pagina":" pagine");
         add(info,text(p,13,MUTED,false),2);
-        TextView edge=text("›",24,GREEN,true);edge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        TextView edge=text("›",24,SLATE,true);edge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         card.addView(edge,new LinearLayout.LayoutParams(-2,-2));
         card.setContentDescription(doc.name+", "+p);
         card.setFocusable(true);
@@ -795,6 +894,21 @@ public final class MainActivity extends Activity {
         showQrPayload(value);
     }
 
+    private void photoTools(Doc d,Sheet sheet){
+        showDialog(new AlertDialog.Builder(this).setTitle("Strumenti foto")
+            .setItems(new String[]{"Misura lunghezza o area","Conta oggetti con marcatori"},(dialog,which)->{
+                run("Preparazione anteprima.",()->bitmap(d,sheet,2000),original->{
+                    if(!mayShow()){original.recycle();return;}
+                    Runnable close=()->{original.recycle();editorDialog=null;};
+                    try{
+                        editorDialog=which==0?PhotoMeasure.show(this,original,close):PhotoCount.show(this,original,close);
+                        if(editorDialog!=null&&editorDialog.getWindow()!=null)
+                            editorDialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                    }catch(RuntimeException e){if(!original.isRecycled())original.recycle();editorDialog=null;info("Impossibile aprire l’anteprima.");}
+                });
+            }).setNegativeButton("Annulla",null));
+    }
+
     private void readQr(Doc d,Sheet s){
         run("Ricerca codici QR…",()->{
             Bitmap b=bitmap(d,s,2300);
@@ -839,9 +953,10 @@ public final class MainActivity extends Activity {
             .setItems(labels,(a,which)->prepareOffice(d,choices[which])).setNegativeButton("Annulla",null));
     }
     private void prepareOffice(Doc d,OfficeExport.Format format){
+        final int script=activeScript;
         run("Riconoscimento OCR e creazione file…",()->{
             ArrayList<String> contents=new ArrayList<>();boolean any=false;
-            try(var recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)){
+            try(var recognizer=recognizerFor(script)){
                 for(Sheet sheet:d.sheets){
                     Bitmap b=bitmap(d,sheet,2240);
                     try {

@@ -1,10 +1,10 @@
 <resources>
 <style name="ScannerTheme" parent="android:style/Theme.Material.Light.NoActionBar">
  <item name="android:fontFamily">sans</item>
- <item name="android:colorAccent">#176760</item>
+ <item name="android:colorAccent">#465260</item>
  <item name="android:windowLightStatusBar">false</item>
- <item name="android:statusBarColor">#133C43</item>
- <item name="android:navigationBarColor">#133C43</item>
+ <item name="android:statusBarColor">#363D47</item>
+ <item name="android:navigationBarColor">#363D47</item>
  <item name="android:windowLightNavigationBar">false</item>
- <item name="android:windowBackground">#F1F6F4</item>
+ <item name="android:windowBackground">#EFF1F4</item>
 </style></resources>

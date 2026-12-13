@@ -19,11 +19,21 @@ Scanner di documenti originale in italiano, separato da iScanner e AppTecnico. N
 - Esporta l’OCR in **DOCX, XLSX e PPTX**. I risultati sono modificabili, non repliche dell’impaginato: Excel ordina il testo per pagina e riga senza inventare le colonne di una tabella.
 - La modalità fronte/retro limita la scansione a due facciate, non fa verifica d’identità. **Leggi QR** mostra il testo di un codice da una pagina senza aprire collegamenti.
 - **Aggiorna**, in alto a destra, controlla solo le release stabili della repository pubblica [CartaScan](https://github.com/dona70778-prog/CartaScan). Prima dell’installatore verifica dimensione, SHA-256, versione, pacchetto e firma. Non installa in automatico. Finché non c’è un rilascio stabile indica che non ci sono aggiornamenti.
-- Non sono inclusi cloud, analisi matematica, misurazione foto o conteggio automatico degli oggetti.
+- Non sono inclusi cloud, analisi matematica o conteggio automatico degli oggetti.
 
 ## Home e lettore QR diretto
 
 La home riunisce scansione, importazione e ricerca nell’archivio. **Scansiona QR** apre la fotocamera tramite Google Play Services, senza creare un documento. Mostra il contenuto come testo e permette di copiarlo; non apre né registra automaticamente collegamenti. Al primo avvio il componente Google Code Scanner può richiedere Internet. La lettura da immagini già importate rimane disponibile. [Documentazione Google](https://developers.google.com/ml-kit/vision/barcode-scanning/code-scanner).
+
+## Novità della 1.1 beta
+
+La home usa una palette grigio acciaio e argento con icone illustrate originali per scanner, QR, importazione, documenti, backup e archivio. I pulsanti mantengono le etichette; Aggiorna resta arancione in alto a destra.
+
+### OCR esteso, documenti d’identità e strumenti foto
+
+- **Scrittura OCR** sceglie latino, cinese, giapponese, coreano o devanagari. I modelli inclusi funzionano sul dispositivo per testo copiabile, TXT e Office. Il testo del PDF ricercabile resta in scrittura latina per compatibilità.
+- **Documenti d’identità** guida la scansione di due facciate per la carta o una pagina per il passaporto. Non legge il chip, non verifica l’identità e non invia il documento.
+- **Strumenti foto**: misura stimata di lunghezza o area con distanza di riferimento sullo stesso piano, senza misure AR. Il conteggio è manuale assistito: si toccano gli oggetti per mettere marcatori numerati. Nessuno strumento modifica la foto salvata.
 
 ## Verifica
 Con JDK 17 e i pacchetti Python pypdf e pymupdf: python tools/verify_searchable.py. Il test copre ricerca, testo estraibile, caratteri italiani, 2 pagine e la resa visiva identica con o senza testo. Non sostituisce una prova OCR sulla fotocamera.
