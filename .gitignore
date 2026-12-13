@@ -6,3 +6,9 @@
 local.properties
 *.jks
 *.apk
+
+*.keystore
+*.cscan
+*.pdf
+*.jpg
+*.log

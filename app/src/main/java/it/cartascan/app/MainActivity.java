@@ -29,12 +29,15 @@ import java.util.concurrent.*;
 import java.util.regex.Pattern;
 
 public final class MainActivity extends Activity {
-    private static final int SCAN=1, IMPORT=2, EXPORT=3, IMPORT_PDF=4, EXPORT_TXT=5, EXPORT_SEARCHABLE=6, LIMIT=20;
+    private static final int SCAN=1, IMPORT=2, EXPORT=3, IMPORT_PDF=4, EXPORT_TXT=5, EXPORT_SEARCHABLE=6, BACKUP_IN=7, BACKUP_OUT=8, LIMIT=20;
     private static final int INK=0xff173338, PETROL=0xff133c43, GREEN=0xff176760,
         PAPER=0xfff1f6f4, WHITE=0xffffffff, MUTED=0xff4a6668, ORANGE=0xffffba7b;
     private static final Pattern ID=Pattern.compile("[0-9a-f-]{36}");
     private final ExecutorService queue=Executors.newSingleThreadExecutor();
     private File library;
+    private ArchiveGate gate;
+    private AlertDialog editorDialog;
+    private String archiveQuery="";
     private LinearLayout root, body;
     private ScrollView scroll;
     private android.app.ProgressDialog progress;
@@ -45,7 +48,7 @@ public final class MainActivity extends Activity {
     static final class Doc {
         final File dir;
         final ArrayList<Sheet> sheets=new ArrayList<>();
-        String name;
+        String name, folder="";
         Doc(File dir,String name){this.dir=dir;this.name=name;}
     }
     static final class Sheet {
@@ -58,14 +61,19 @@ public final class MainActivity extends Activity {
         super.onCreate(b);
         library=new File(getFilesDir(),"documents");
         library.mkdirs();
+        gate=new ArchiveGate(this,this::render);
         if(b!=null){current=b.getString("current");pending=b.getString("pending");scanAppend=b.getString("scanAppend");searchableDraft=b.getString("searchableDraft");page=b.getInt("page");}
         render();
     }
+
+    @Override protected void onStart(){super.onStart();if(gate!=null)gate.onStart();}
+    @Override protected void onStop(){if(gate!=null&&gate.isEnabled())hidePrivateDialogs();if(gate!=null)gate.onStop();super.onStop();}
 
     @Override public void onSaveInstanceState(Bundle b) {
         super.onSaveInstanceState(b);b.putString("current",current);b.putString("pending",pending);b.putString("scanAppend",scanAppend);b.putString("searchableDraft",searchableDraft);b.putInt("page",page);
     }
     @Override public void onDestroy() {
+        hidePrivateDialogs();clearBackupPassword();if(gate!=null)gate.close();
         if(progress!=null){progress.dismiss();progress=null;}
         queue.shutdown();
         super.onDestroy();
@@ -89,7 +97,7 @@ public final class MainActivity extends Activity {
         b.setMinHeight(dp(48));b.setTextColor(primary?WHITE:PETROL);
         b.setBackground(new android.graphics.drawable.RippleDrawable(
             android.content.res.ColorStateList.valueOf(0x35a5baae),round(primary?GREEN:0xffe3eeeb,12),null));
-        b.setPadding(dp(10),dp(8),dp(10),dp(8));b.setOnClickListener(v->{if(!busy)action.run();});return b;
+        b.setPadding(dp(10),dp(8),dp(10),dp(8));b.setOnClickListener(v->{if(!busy&&mayShow())action.run();});return b;
     }
     private void row(LinearLayout box,Button... buttons){
         LinearLayout r=new LinearLayout(this);r.setOrientation(0);
@@ -111,25 +119,36 @@ public final class MainActivity extends Activity {
         add(head,text(current==null?"Il tuo archivio":"Documento",25,WHITE,true),2);add(root,head,0);
         scroll=new ScrollView(this);scroll.setFillViewport(true);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         body=col();body.setPadding(dp(16),dp(14),dp(16),dp(24));scroll.addView(body);
+        if(!mayShow()){add(body,gate.lockScreen(),0);return;}
         if(current!=null){
             try{detail(read(current)); return;}catch(Exception e){current=null;info("Documento non disponibile.");}
         }
         add(body,text("Scansiona, controlla il ritaglio e salva.",19,INK,true),0);
         add(body,btn("Scansiona documento",true,()->scan(null,LIMIT)),14);
         row(body,btn("Importa foto",false,this::pick),btn("Importa PDF",false,this::pickPdf));
+        add(body,btn("Scansione documento · fronte e retro",false,()->scan(null,2)),8);
+        row(body,btn("Protezione e backup",false,this::archiveSettings),btn("Aggiorna",false,()->CartaUpdate.show(this)));
         add(body,text("Scansioni e testo restano su questo dispositivo. Il primo avvio dello scanner può richiedere Internet.",13,MUTED,false),13);
         add(body,text("Documenti salvati",18,INK,true),22);
         File[] dirs=library.listFiles(f->f.isDirectory()&&ID.matcher(f.getName()).matches());
-        int count=0;
-        if(dirs!=null){
-            Arrays.sort(dirs, Comparator.comparingLong((File d)->new File(d,"index.json").lastModified()).reversed());
-            for(File dir:dirs)try{
-                Doc d=read(dir.getName());count++;
-                add(body,btn(d.name+"\n"+d.sheets.size()+(d.sheets.size()==1?" pagina":" pagine"),false,()->open(d.dir.getName())),8);
-            }catch(Exception ignored){}
-        }
-        if(count==0)add(body,text("Nessuna scansione salvata.",15,MUTED,false),8);
-        add(body,text("CartaScan 1.0.0 · beta 3",12,MUTED,false),22);
+        ArrayList<Doc> docs=new ArrayList<>();
+        if(dirs!=null)for(File dir:dirs)try{docs.add(read(dir.getName()));}catch(Exception ignored){}
+        docs.sort(Comparator.comparing((Doc d)->d.folder,String.CASE_INSENSITIVE_ORDER).thenComparing(
+            Comparator.comparingLong((Doc d)->new File(d.dir,"index.json").lastModified()).reversed()));
+        EditText search=new EditText(this);search.setSingleLine(true);search.setTextSize(15);
+        search.setHint("Cerca per nome o cartella");search.setText(archiveQuery);
+        add(body,search,6);
+        LinearLayout listing=col();add(body,listing,5);
+        archiveRows(listing,docs,archiveQuery);
+        search.addTextChangedListener(new android.text.TextWatcher(){
+            @Override public void beforeTextChanged(CharSequence value,int start,int count,int after){}
+            @Override public void onTextChanged(CharSequence value,int start,int before,int count){
+                archiveQuery=value.toString();archiveRows(listing,docs,archiveQuery);
+            }
+            @Override public void afterTextChanged(android.text.Editable value){}
+        });
+        body.setFocusableInTouchMode(true);body.requestFocus();
+        add(body,text("CartaScan 1.0.0 · beta 4",12,MUTED,false),22);
     }
 
     private void open(String id){current=id;page=0;render();}
@@ -138,6 +157,7 @@ public final class MainActivity extends Activity {
         Sheet sheet=d.sheets.get(page);
         add(body,btn("‹ Archivio",false,()->{current=null;render();}),0);
         add(body,text(d.name,23,INK,true),12);
+        if(!d.folder.isEmpty())add(body,text("Cartella: "+d.folder,14,MUTED,false),4);
         add(body,text("Pagina "+(page+1)+" di "+d.sheets.size(),15,MUTED,true),6);
         ImageView preview=new ImageView(this);preview.setBackground(round(WHITE,12));preview.setContentDescription("Anteprima della pagina "+(page+1));
         preview.setScaleType(ImageView.ScaleType.FIT_CENTER);preview.setImageBitmap(bitmap(d,sheet,800));
@@ -154,10 +174,12 @@ public final class MainActivity extends Activity {
             });
         }),btn("Rinomina",false,()->rename(d)));
         row(body,btn("Aggiungi foto",false,()->{if(d.sheets.size()<LIMIT)pick();else info("Limite: "+LIMIT+" pagine.");}),btn("Leggi testo",false,()->ocr(d)));
+        row(body,btn("Modifica pagina",false,()->editor(d,sheet)),btn("Leggi QR",false,()->readQr(d,sheet)));
+        row(body,btn("Estrai pagine",false,()->split(d)),btn("Cartella",false,()->folder(d)));
         add(body,btn("Scansiona altre pagine",false,()->{if(d.sheets.size()<LIMIT)scan(d.dir.getName(),LIMIT-d.sheets.size());else info("Limite: "+LIMIT+" pagine.");}),8);
         add(body,btn("Salva PDF",true,()->pickPdfMode(d,false)),12);
         row(body,btn("Condividi PDF",false,()->pickPdfMode(d,true)),btn("Condividi JPG",false,()->jpg(d,sheet)));
-        add(body,btn("Unisci con un altro documento",false,()->mergePicker(d)),8);
+        row(body,btn("Unisci documenti",false,()->mergePicker(d)),btn("Esporta Office",false,()->office(d)));
         add(body,btn("Elimina documento",false,()->confirm("Eliminare il documento e le pagine?",()->run("Eliminazione…",()->{
             deleteTree(d.dir);return null;
         },x->{current=null;render();}))),12);
@@ -173,13 +195,13 @@ public final class MainActivity extends Activity {
     private void rename(Doc d){
         EditText input=new EditText(this);input.setSingleLine(true);input.setText(d.name);input.selectAll();
         input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(80)});
-        new AlertDialog.Builder(this).setTitle("Rinomina documento").setView(input)
+        showDialog(new AlertDialog.Builder(this).setTitle("Rinomina documento").setView(input)
             .setNegativeButton("Annulla",null).setPositiveButton("Salva",(x,y)->{
                 String v=input.getText().toString().trim();if(!v.isEmpty())edit(d,()->d.name=v);
-            }).show();
+            }));
     }
-    private void confirm(String s,Runnable action){new AlertDialog.Builder(this).setMessage(s).setNegativeButton("Annulla",null).setPositiveButton("Elimina",(d,w)->action.run()).show();}
-    private void info(String s){if(!isFinishing()&&!isDestroyed())new AlertDialog.Builder(this).setMessage(s).setPositiveButton("OK",null).show();}
+    private void confirm(String s,Runnable action){showDialog(new AlertDialog.Builder(this).setMessage(s).setNegativeButton("Annulla",null).setPositiveButton("Elimina",(d,w)->action.run()));}
+    private void info(String s){if(mayShow()&&!isFinishing()&&!isDestroyed())showDialog(new AlertDialog.Builder(this).setMessage(s).setPositiveButton("OK",null));}
 
     private void scan(String append,int limit){
         busy=true;scanAppend=append;
@@ -200,6 +222,10 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(gate!=null&&gate.onActivityResult(request,result))return;
+        if(request==BACKUP_IN||request==BACKUP_OUT){
+            backupResult(request==BACKUP_IN,result==RESULT_OK&&data!=null?data.getData():null);return;
+        }
         if(request==SCAN)busy=false;
         if(request==EXPORT_SEARCHABLE){
             String draft=searchableDraft;searchableDraft=null;
@@ -237,7 +263,7 @@ public final class MainActivity extends Activity {
         if(id==null||!ID.matcher(id).matches())throw new IOException("Invalid document");
         File dir=new File(library,id);
         JSONObject j=new JSONObject(new String(new AtomicFile(new File(dir,"index.json")).readFully(),StandardCharsets.UTF_8));
-        Doc d=new Doc(dir,j.getString("name"));JSONArray pages=j.getJSONArray("pages");
+        Doc d=new Doc(dir,j.getString("name"));d.folder=j.optString("folder","");JSONArray pages=j.getJSONArray("pages");
         if(pages.length()<1||pages.length()>LIMIT)throw new IOException("Invalid page count");
         for(int i=0;i<pages.length();i++){
             JSONObject row=pages.getJSONObject(i);
@@ -247,7 +273,7 @@ public final class MainActivity extends Activity {
         }return d;
     }
     private void write(Doc d) throws Exception {
-        JSONObject j=new JSONObject();j.put("name",d.name);JSONArray a=new JSONArray();
+        JSONObject j=new JSONObject();j.put("name",d.name);if(!d.folder.isEmpty())j.put("folder",d.folder);JSONArray a=new JSONArray();
         for(Sheet s:d.sheets)a.put(new JSONObject().put("file",s.file).put("turn",s.turn));j.put("pages",a);
         AtomicFile dst=new AtomicFile(new File(d.dir,"index.json"));FileOutputStream stream=dst.startWrite();
         try{stream.write(j.toString().getBytes(StandardCharsets.UTF_8));dst.finishWrite(stream);}
@@ -299,6 +325,7 @@ public final class MainActivity extends Activity {
         String n=name.replaceAll("[^\\p{L}\\p{N} ._-]","_").trim();return n.isEmpty()||n.startsWith(".")?"Scansione":n;
     }
     private void choosePdf(Doc d){
+        if(!mayShow())return;
         pending=d.dir.getName();
         Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/pdf").addCategory(Intent.CATEGORY_OPENABLE);
         i.putExtra(Intent.EXTRA_TITLE,safeName(d.name)+".pdf");
@@ -310,6 +337,15 @@ public final class MainActivity extends Activity {
     private void pdf(Doc d,Uri destination){
         run("Preparazione PDF…",()->{
             File f=output(d,safeName(d.name)+".pdf");
+            imagePdf(d,f);
+            if(destination!=null){
+                try(OutputStream o=getContentResolver().openOutputStream(destination,"wt")){
+                    if(o==null)throw new IOException("Destinazione non disponibile.");Files.copy(f.toPath(),o);
+                }
+            }return f;
+        },f->{if(destination==null)share(f,"application/pdf");else Toast.makeText(this,"PDF salvato",Toast.LENGTH_LONG).show();});
+    }
+    private void imagePdf(Doc d,File f) throws Exception {
             PdfDocument doc=new PdfDocument();
             try{
                 int number=0;
@@ -327,12 +363,6 @@ public final class MainActivity extends Activity {
                 }
                 try(OutputStream o=new BufferedOutputStream(new FileOutputStream(f))){doc.writeTo(o);}
             }catch(Exception e){f.delete();throw e;}finally{doc.close();}
-            if(destination!=null){
-                try(OutputStream o=getContentResolver().openOutputStream(destination,"wt")){
-                    if(o==null)throw new IOException("Destinazione non disponibile.");Files.copy(f.toPath(),o);
-                }
-            }return f;
-        },f->{if(destination==null)share(f,"application/pdf");else Toast.makeText(this,"PDF salvato",Toast.LENGTH_LONG).show();});
     }
     private void jpg(Doc d,Sheet sheet){
         run("Preparazione immagine…",()->{
@@ -345,6 +375,7 @@ public final class MainActivity extends Activity {
         },file->share(file,"image/jpeg"));
     }
     private void share(File f,String type){
+        if(!mayShow())return;
         Uri u=FileProvider.getUriForFile(this,getPackageName()+".files",f);
         Intent i=new Intent(Intent.ACTION_SEND).setType(type);
         i.putExtra(Intent.EXTRA_STREAM,u);i.setClipData(ClipData.newRawUri("Documento",u));i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
@@ -364,22 +395,24 @@ public final class MainActivity extends Activity {
             }
             return t.toString().trim();
         },value->{
+            if(!mayShow())return;
             EditText field=new EditText(this);field.setText(value);field.setMinLines(4);field.setMaxLines(12);
-            new AlertDialog.Builder(this).setTitle("Testo rilevato · controlla il risultato").setView(field)
+            showDialog(new AlertDialog.Builder(this).setTitle("Testo rilevato · controlla il risultato").setView(field)
                 .setNegativeButton("Chiudi",null).setNeutralButton("Salva TXT",(a,b)->chooseText(d,field.getText())).setPositiveButton("Copia",(a,b)->{
-                    ((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Testo scansione",field.getText()));
-                }).show();
+                    copySensitive("Testo scansione",field.getText());
+                }));
         });
     }
 
 
     private void pickPdfMode(Doc d,boolean sharing){
-        new AlertDialog.Builder(this).setTitle(sharing?"Condividi PDF":"Salva PDF")
-            .setItems(new String[]{"PDF ricercabile · riconosce il testo","PDF immagine · senza OCR"},(dialog,which)->{
+        showDialog(new AlertDialog.Builder(this).setTitle(sharing?"Condividi PDF":"Salva PDF")
+            .setItems(new String[]{"PDF ricercabile · riconosce il testo","PDF immagine · senza OCR","PDF immagine con password"},(dialog,which)->{
                 if(which==0)searchable(d,sharing);
+                else if(which==2)passwordPdf(d,sharing);
                 else if(sharing)pdf(d,null);
                 else choosePdf(d);
-            }).setNegativeButton("Annulla",null).show();
+            }).setNegativeButton("Annulla",null));
     }
 
     private void searchable(Doc d,boolean sharing){
@@ -421,17 +454,10 @@ public final class MainActivity extends Activity {
         },f->{if(sharing)share(f,"application/pdf");else choosePreparedPdf(d,f);});
     }
 
-    private void choosePreparedPdf(Doc d,File file){
-        searchableDraft=d.dir.getName()+"/export/"+file.getName();
-        Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/pdf").addCategory(Intent.CATEGORY_OPENABLE);
-        intent.putExtra(Intent.EXTRA_TITLE,file.getName());
-        try{startActivityForResult(intent,EXPORT_SEARCHABLE);}catch(ActivityNotFoundException e){
-            searchableDraft=null;info("Il selettore File non è disponibile.");
-        }
-    }
+    private void choosePreparedPdf(Doc d,File file){choosePrepared(d,file,"application/pdf");}
 
     private void exportPreparedPdf(Uri destination,String relative){
-        run("Salvataggio PDF ricercabile…",()->{
+        run("Salvataggio file…",()->{
             File f=new File(library,relative).getCanonicalFile();
             String prefix=library.getCanonicalPath()+File.separator;
             if(!f.getPath().startsWith(prefix)||!f.isFile())throw new IOException("PDF non disponibile.");
@@ -440,7 +466,7 @@ public final class MainActivity extends Activity {
                 Files.copy(f.toPath(),output);
             }
             return null;
-        },x->Toast.makeText(this,"PDF ricercabile salvato",Toast.LENGTH_LONG).show());
+        },x->Toast.makeText(this,"File salvato",Toast.LENGTH_LONG).show());
     }
 
     private static final long PDF_IMPORT_LIMIT=80L*1024*1024;
@@ -517,12 +543,12 @@ public final class MainActivity extends Activity {
         options.sort(Comparator.comparing(d->d.name,String.CASE_INSENSITIVE_ORDER));
         String[] names=new String[options.size()];
         for(int j=0;j<names.length;j++)names[j]=options.get(j).name+" · "+options.get(j).sheets.size()+" pag.";
-        new AlertDialog.Builder(this).setTitle("Unisci dopo questo documento")
+        showDialog(new AlertDialog.Builder(this).setTitle("Unisci dopo questo documento")
             .setItems(names,(picker,which)->{
                 Doc second=options.get(which);
                 if(first.sheets.size()+second.sheets.size()>LIMIT){info("Il documento unito supererebbe "+LIMIT+" pagine.");return;}
                 run("Creazione di una nuova copia…",()->merge(first,second),this::open);
-            }).setNegativeButton("Annulla",null).show();
+            }).setNegativeButton("Annulla",null));
     }
 
     private String merge(Doc first,Doc second) throws Exception {
@@ -565,6 +591,273 @@ public final class MainActivity extends Activity {
             return null;
         },x->Toast.makeText(this,"TXT salvato",Toast.LENGTH_LONG).show());
     }
+
+    private final ArrayList<android.app.Dialog> privateDialogs=new ArrayList<>();
+    private boolean mayShow(){return gate==null||gate.mayShowArchive();}
+    private AlertDialog showDialog(AlertDialog.Builder builder){
+        AlertDialog d=builder.create();
+        privateDialogs.add(d);
+        d.setOnDismissListener(x->privateDialogs.remove(d));
+        d.show();
+        if(d.getWindow()!=null)d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        return d;
+    }
+    private void hidePrivateDialogs(){
+        for(android.app.Dialog d:new ArrayList<>(privateDialogs))d.dismiss();
+        privateDialogs.clear();
+        if(editorDialog!=null){editorDialog.dismiss();editorDialog=null;}
+    }
+    private static String normalized(String text){
+        return java.text.Normalizer.normalize(text,java.text.Normalizer.Form.NFD)
+            .replaceAll("\\p{M}","").toLowerCase(Locale.ROOT).trim();
+    }
+    private void archiveRows(LinearLayout list,List<Doc> docs,String query){
+        list.removeAllViews();
+        String terms=normalized(query);
+        String heading=null;
+        int n=0;
+        for(Doc doc:docs){
+            String key=normalized(doc.name+" "+doc.folder);
+            boolean match=true;
+            for(String term:terms.split("\\s+"))if(!key.contains(term)){match=false;break;}
+            if(!match)continue;
+            String group=doc.folder.isEmpty()?"Senza cartella":doc.folder;
+            if(!group.equals(heading)){
+                add(list,text(group,14,MUTED,true),10);
+                heading=group;
+            }
+            add(list,btn(doc.name+"\n"+doc.sheets.size()+(doc.sheets.size()==1?" pagina":" pagine"),false,()->open(doc.dir.getName())),8);
+            n++;
+        }
+        if(n==0)add(list,text(docs.isEmpty()?"Nessuna scansione salvata.":"Nessun documento corrisponde alla ricerca.",15,MUTED,false),8);
+    }
+    private void folder(Doc d){
+        EditText value=new EditText(this);value.setSingleLine(true);value.setHint("Vuoto = senza cartella");
+        value.setText(d.folder);
+        value.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(60)});
+        showDialog(new AlertDialog.Builder(this).setTitle("Cartella").setView(value).setNegativeButton("Annulla",null)
+            .setPositiveButton("Salva",(x,y)->edit(d,()->d.folder=value.getText().toString().trim())));
+    }
+    private void editor(Doc d,Sheet selected){
+        final int index=d.sheets.indexOf(selected);
+        run("Apertura editor…",()->bitmap(d,selected,2240),original->{
+            if(!mayShow()){original.recycle();return;}
+            editorDialog=PageEditor.show(this,original,modified->{
+                if(!mayShow()){modified.recycle();return;}
+                run("Creazione della copia modificata…",()->{
+                    try{return copyPages(d,allPages(d),index,modified,d.name+" - modificato");}
+                    finally{modified.recycle();}
+                },this::open);
+            },()->{original.recycle();editorDialog=null;});
+            if(editorDialog!=null&&editorDialog.getWindow()!=null)editorDialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        });
+    }
+    private static List<Integer> allPages(Doc d){
+        ArrayList<Integer> indices=new ArrayList<>();
+        for(int i=0;i<d.sheets.size();i++)indices.add(i);
+        return indices;
+    }
+    private String copyPages(Doc d,List<Integer> indices,int replaced,Bitmap updated,String name) throws Exception {
+        if(indices.isEmpty()||indices.size()>LIMIT)throw new IOException("Numero di pagine non valido.");
+        if(name.length()>80)name=name.substring(0,80);
+        Doc copy=new Doc(new File(library,UUID.randomUUID().toString()),name);
+        copy.folder=d.folder;
+        if(!copy.dir.mkdir())throw new IOException("Spazio non disponibile.");
+        boolean committed=false;
+        try{
+            for(int j:indices){
+                Sheet sheet=d.sheets.get(j);
+                String file=UUID.randomUUID()+".jpg";
+                File target=new File(copy.dir,file);
+                if(j==replaced){
+                    try(FileOutputStream s=new FileOutputStream(target)){
+                        if(!updated.compress(Bitmap.CompressFormat.JPEG,95,s))throw new IOException("Impossibile salvare la pagina modificata.");
+                    }
+                    copy.sheets.add(new Sheet(file,0));
+                }else{
+                    Files.copy(new File(d.dir,sheet.file).toPath(),target.toPath());
+                    copy.sheets.add(new Sheet(file,sheet.turn));
+                }
+            }
+            write(copy);committed=true;return copy.dir.getName();
+        }finally{
+            if(!committed)try{deleteTree(copy.dir);}catch(IOException ignored){}
+        }
+    }
+    private void split(Doc doc){
+        String[] labels=new String[doc.sheets.size()];boolean[] selected=new boolean[labels.length];
+        for(int i=0;i<labels.length;i++)labels[i]="Pagina "+(i+1);
+        showDialog(new AlertDialog.Builder(this).setTitle("Estrai pagine in una nuova copia")
+            .setMultiChoiceItems(labels,selected,(d,which,checked)->selected[which]=checked)
+            .setNegativeButton("Annulla",null).setPositiveButton("Estrai",(d,w)->{
+                ArrayList<Integer> indices=new ArrayList<>();
+                for(int i=0;i<selected.length;i++)if(selected[i])indices.add(i);
+                if(indices.isEmpty()){info("Seleziona almeno una pagina.");return;}
+                run("Estrazione delle pagine…",()->copyPages(doc,indices,-1,null,doc.name+" - estratto"),this::open);
+            }));
+    }
+    private void readQr(Doc d,Sheet s){
+        run("Ricerca codici QR…",()->{
+            Bitmap b=bitmap(d,s,2300);
+            try{return CartaQr.read(b);}finally{b.recycle();}
+        },results->{
+            if(!mayShow())return;
+            if(results.isEmpty()){info("Nessun QR con testo trovato in questa pagina.");return;}
+            String v=String.join("\n\n",results);
+            ScrollView view=new ScrollView(this);
+            TextView detail=text(v,16,INK,false);detail.setPadding(dp(18),dp(10),dp(18),dp(10));detail.setTextIsSelectable(true);
+            view.addView(detail);
+            showDialog(new AlertDialog.Builder(this).setTitle("QR rilevato · nessun link aperto").setView(view)
+                .setNegativeButton("Chiudi",null).setPositiveButton("Copia",(a,b)->copySensitive("QR",v)));
+        });
+    }
+    private void copySensitive(String label,CharSequence value){
+        if(!mayShow())return;
+        ClipData clip=ClipData.newPlainText(label,value);
+        android.os.PersistableBundle metadata=new android.os.PersistableBundle();
+        metadata.putBoolean("android.content.extra.IS_SENSITIVE",true);
+        clip.getDescription().setExtras(metadata);
+        ((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(clip);
+    }
+    private static String officeLabel(OfficeExport.Format format){
+        switch(format){
+            case DOCX:return "Word · DOCX";
+            case XLSX:return "Excel · XLSX";
+            default:return "PowerPoint · PPTX";
+        }
+    }
+    private void office(Doc d){
+        OfficeExport.Format[] choices=OfficeExport.Format.values();
+        String[] labels=new String[choices.length];
+        for(int i=0;i<labels.length;i++)labels[i]=officeLabel(choices[i]);
+        showDialog(new AlertDialog.Builder(this).setTitle("Esporta testo OCR in Office")
+            .setItems(labels,(a,which)->prepareOffice(d,choices[which])).setNegativeButton("Annulla",null));
+    }
+    private void prepareOffice(Doc d,OfficeExport.Format format){
+        run("Riconoscimento OCR e creazione file…",()->{
+            ArrayList<String> contents=new ArrayList<>();boolean any=false;
+            try(var recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)){
+                for(Sheet sheet:d.sheets){
+                    Bitmap b=bitmap(d,sheet,2240);
+                    try {
+                        String value=Tasks.await(recognizer.process(InputImage.fromBitmap(b,0)),25,TimeUnit.SECONDS).getText();
+                        if(!value.trim().isEmpty())any=true;
+                        contents.add(value);
+                    }finally{b.recycle();}
+                }
+            }
+            if(!any)throw new IOException("Nessun testo rilevato da esportare.");
+            File output=output(d,safeName(d.name)+"."+format.extension);
+            File draft=File.createTempFile("office-",".tmp",output.getParentFile());
+            try{
+                try(OutputStream stream=new BufferedOutputStream(new FileOutputStream(draft))){OfficeExport.write(stream,format,contents);}
+                Files.move(draft.toPath(),output.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                return output;
+            }finally{draft.delete();}
+        },file->choosePrepared(d,file,format.mimeType));
+    }
+    private void choosePrepared(Doc d,File file,String type){
+        if(!mayShow())return;
+        searchableDraft=d.dir.getName()+"/export/"+file.getName();
+        Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(type).addCategory(Intent.CATEGORY_OPENABLE);
+        intent.putExtra(Intent.EXTRA_TITLE,file.getName());
+        try{startActivityForResult(intent,EXPORT_SEARCHABLE);}catch(ActivityNotFoundException e){
+            searchableDraft=null;info("Il selettore File non è disponibile.");
+        }
+    }
+
+    private char[] backupPassword;
+    private void clearBackupPassword(){
+        if(backupPassword!=null){Arrays.fill(backupPassword,'\0');backupPassword=null;}
+    }
+    private void archiveSettings(){
+        showDialog(new AlertDialog.Builder(this).setTitle("Protezione e backup")
+            .setItems(new String[]{"Blocco con PIN o biometria Android","Esporta backup cifrato","Ripristina da backup cifrato"},(dialog,which)->{
+                if(which==0)gate.showSettings();else backupPrompt(which==2);
+            }).setNegativeButton("Chiudi",null));
+    }
+    private void backupPrompt(boolean restore){
+        EditText pass=new EditText(this);
+        pass.setSingleLine(true);pass.setHint("Minimo 12 caratteri");
+        pass.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        pass.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(128)});
+        LinearLayout form=col();form.setPadding(dp(20),dp(8),dp(20),dp(8));
+        add(form,text(restore?"I documenti già nell’archivio non verranno sovrascritti.":"Scegli una frase da custodire: senza quella frase il backup non si apre.",14,MUTED,false),0);
+        add(form,pass,8);
+        AlertDialog dialog=showDialog(new AlertDialog.Builder(this).setTitle(restore?"Ripristino backup":"Backup cifrato").setView(form)
+            .setNegativeButton("Annulla",null).setPositiveButton("Continua",null));
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(pass.length()<12){pass.setError("Almeno 12 caratteri");return;}
+            clearBackupPassword();
+            backupPassword=new char[pass.length()];pass.getText().getChars(0,pass.length(),backupPassword,0);
+            pass.getText().clear();dialog.dismiss();
+            Intent i=new Intent(restore?Intent.ACTION_OPEN_DOCUMENT:Intent.ACTION_CREATE_DOCUMENT)
+                .setType(restore?"*/*":"application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE);
+            if(!restore)i.putExtra(Intent.EXTRA_TITLE,"CartaScan-backup.cscan");
+            try{startActivityForResult(i,restore?BACKUP_IN:BACKUP_OUT);}
+            catch(ActivityNotFoundException e){clearBackupPassword();info("Il selettore File non è disponibile.");}
+        });
+    }
+    private void backupResult(boolean restore,Uri uri){
+        char[] pass=backupPassword;backupPassword=null;
+        if(pass==null){if(uri!=null)info("Riapri la funzione di backup e riprova.");return;}
+        if(uri==null||busy){Arrays.fill(pass,'\0');return;}
+        run(restore?"Verifica del backup…":"Creazione backup cifrato…",()->{
+            try{
+                if(restore){
+                    try(InputStream in=getContentResolver().openInputStream(uri)){
+                        if(in==null)throw new IOException("Backup non leggibile.");
+                        ArchiveBackup.RestoreResult r=ArchiveBackup.restoreArchive(library,in,pass);
+                        return "Ripristinati: "+r.restored+". Già presenti: "+r.skipped+".";
+                    }
+                }
+                File draft=File.createTempFile("archive-backup-",".tmp",getCacheDir());
+                try{
+                    int n;
+                    try(OutputStream staging=new BufferedOutputStream(new FileOutputStream(draft))){
+                        n=ArchiveBackup.exportArchive(library,staging,pass);
+                    }
+                    try(OutputStream out=getContentResolver().openOutputStream(uri,"wt")){
+                        if(out==null)throw new IOException("Destinazione non disponibile.");
+                        Files.copy(draft.toPath(),out);
+                    }
+                    return "Backup cifrato salvato. Documenti: "+n+".";
+                }finally{draft.delete();}
+            }finally{Arrays.fill(pass,'\0');}
+        },result->{render();Toast.makeText(this,result,Toast.LENGTH_LONG).show();});
+    }
+
+    private void passwordPdf(Doc d,boolean sharing){
+        EditText pass=new EditText(this);
+        pass.setSingleLine(true);pass.setHint("Almeno 12 caratteri");
+        pass.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        pass.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(127)});
+        LinearLayout form=col();form.setPadding(dp(18),dp(10),dp(18),dp(10));
+        add(form,text("Crea una copia PDF immagine protetta da una password di apertura. Conserva la password: non è recuperabile.",14,MUTED,false),0);
+        add(form,pass,8);
+        AlertDialog dialog=showDialog(new AlertDialog.Builder(this).setTitle("PDF con password").setView(form)
+            .setNegativeButton("Annulla",null).setPositiveButton("Proteggi",null));
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            char[] key=new char[pass.length()];pass.getText().getChars(0,pass.length(),key,0);
+            if(!PasswordPdf.goodPassword(key)){Arrays.fill(key,'\0');pass.setError("Minimo 12 caratteri e niente spazi alle estremità.");return;}
+            pass.getText().clear();dialog.dismiss();
+            if(busy){Arrays.fill(key,'\0');return;}
+            run("Protezione PDF…",()->{
+                File temporary=null;
+                try{
+                    File target=output(d,safeName(d.name)+" - protetto.pdf");
+                    temporary=File.createTempFile("plain-",".tmp",target.getParentFile());
+                    imagePdf(d,temporary);
+                    com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(getApplicationContext());
+                    return PasswordPdf.encryptGenerated(temporary,target,key);
+                }finally{
+                    Arrays.fill(key,'\0');
+                    if(temporary!=null)temporary.delete();
+                }
+            },file->{if(sharing)share(file,"application/pdf");else choosePrepared(d,file,"application/pdf");});
+        });
+    }
+
     private <T> void run(String label,Callable<T> action,java.util.function.Consumer<T> done){
         if(busy)return;
         busy=true;progress=ProgressDialog.show(this,"CartaScan",label,true,false);

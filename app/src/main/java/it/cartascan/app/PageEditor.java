@@ -1,0 +1,362 @@
+package it.cartascan.app;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.Dialog;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.os.Build;
+import android.text.InputFilter;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import java.util.ArrayList;
+import java.util.Objects;
+import java.util.function.Consumer;
+
+/** Local editor: the caller saves the result as a new document and retains the original. */
+final class PageEditor {
+    private static final int PAPER=0xFFF1F6F4, INK=0xFF173338, GREEN=0xFF176760;
+    private static final int BLUE=0xFF142A65, CONFIDENTIAL=0x801F554F;
+    private static final int MAX_CHANGES=100, MAX_SIGNATURE_POINTS=1800;
+    private enum Tool { SIGN, TEXT, WATERMARK, REDACT }
+
+    private PageEditor(){}
+
+    /** The caller owns both bitmaps. The input must remain valid while the editor is open. */
+    static AlertDialog show(Activity activity,Bitmap original,Consumer<Bitmap> onEdited) {
+        return show(activity,original,onEdited,()->{});
+    }
+
+    /** Calls onClosed after confirmation/cancellation and after a successful onEdited callback. */
+    static AlertDialog show(Activity activity,Bitmap original,Consumer<Bitmap> onEdited,Runnable onClosed) {
+        Objects.requireNonNull(original);
+        Objects.requireNonNull(onEdited);
+        AlertDialog dialog=new AlertDialog.Builder(activity).create();
+        LinearLayout root=new LinearLayout(activity);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(activity,12),dp(activity,8),dp(activity,12),dp(activity,8));
+        root.setBackgroundColor(PAPER);
+        if(Build.VERSION.SDK_INT>=35){
+            root.setOnApplyWindowInsetsListener((v,insets)->{
+                android.graphics.Insets a=insets.getInsets(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());
+                v.setPadding(a.left+dp(activity,12),a.top+dp(activity,8),a.right+dp(activity,12),a.bottom+dp(activity,8));
+                return insets;
+            });
+        }
+        TextView title=new TextView(activity);
+        title.setText("Modifica pagina");
+        title.setTextSize(20);
+        title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
+        title.setTextColor(INK);
+        root.addView(title,new LinearLayout.LayoutParams(-1,-2));
+        EditorView preview=new EditorView(activity,original);
+        dialog.setOnDismissListener(ignored->{preview.dismissChild();onClosed.run();});
+        root.addView(preview,new LinearLayout.LayoutParams(-1,0,1));
+        TextView hint=new TextView(activity);
+        hint.setTextColor(INK);
+        hint.setTextSize(13);
+        hint.setMinHeight(dp(activity,36));
+        hint.setGravity(Gravity.CENTER_VERTICAL);
+        root.addView(hint,new LinearLayout.LayoutParams(-1,-2));
+        preview.hint=hint;
+        LinearLayout tools=row(activity);
+        Button sign=button(activity,"Firma",()->preview.select(Tool.SIGN));
+        Button text=button(activity,"Testo",()->preview.prompt(Tool.TEXT));
+        Button watermark=button(activity,"Filigrana",()->preview.prompt(Tool.WATERMARK));
+        Button redact=button(activity,"Oscura",()->preview.select(Tool.REDACT));
+        equal(tools,sign,text,watermark,redact);
+        root.addView(tools);
+        LinearLayout end=row(activity);
+        Button undo=button(activity,"Annulla ultimo",preview::undo);
+        Button cancel=button(activity,"Esci",dialog::cancel);
+        Button save=button(activity,"Crea copia",()->{
+            if(preview.changes.isEmpty())return;
+            AlertDialog.Builder decision=new AlertDialog.Builder(activity)
+                .setTitle("Crea una copia modificata?")
+                .setMessage(preview.hasRedaction()
+                    ?"La copia avrà i riquadri neri impressi nell’immagine. L’originale non cambia: per condividere i dati oscurati, usa solo la copia."
+                    :"Firma, testo e filigrana saranno impressi nella copia. L’originale non cambia.");
+            AlertDialog confirmation=decision.setNegativeButton("Resta qui",null).setPositiveButton("Crea copia",(d,which)->{
+                Bitmap output;
+                try{output=preview.flatten();}
+                catch(OutOfMemoryError e){
+                    preview.showChild(new AlertDialog.Builder(activity).setMessage("Memoria insufficiente per creare la copia.").setPositiveButton("OK",null).create());
+                    return;
+                }
+                try{onEdited.accept(output);}
+                finally{dialog.dismiss();}
+            }).create();
+            preview.showChild(confirmation);
+        });
+        save.setTextColor(GREEN);
+        equal(end,undo,cancel,save);root.addView(end);
+        preview.undo=undo;preview.save=save;
+        preview.select(Tool.SIGN);
+        dialog.setView(root,0,0,0,0);
+        dialog.show();
+        Window window=dialog.getWindow();
+        if(window!=null){
+            window.setBackgroundDrawable(new ColorDrawable(PAPER));
+            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT);
+            window.setStatusBarColor(PAPER);
+            window.setNavigationBarColor(PAPER);
+            root.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        }
+        return dialog;
+    }
+
+    private static int dp(Activity a,float d){return Math.round(d*a.getResources().getDisplayMetrics().density);}
+    private static LinearLayout row(Activity a){return new LinearLayout(a);}
+    private static void equal(LinearLayout row,Button... buttons){
+        for(Button b:buttons)row.addView(b,new LinearLayout.LayoutParams(0,-2,1));
+    }
+    private static Button button(Activity a,String label,Runnable action){
+        Button b=new Button(a);b.setText(label);b.setAllCaps(false);b.setTextColor(INK);
+        b.setMinHeight(dp(a,48));b.setMinimumHeight(dp(a,48));
+        b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(dp(a,2),0,dp(a,2),0);
+        b.setTextSize(12);b.setMaxLines(2);b.setOnClickListener(v->action.run());return b;
+    }
+
+    private interface Mark {void draw(Canvas c,Paint p,boolean preview);}
+    private static final class Signature implements Mark {
+        final Path path=new Path();
+        final float startX,startY,width;
+        int points=0;
+        float lastX,lastY;
+        Signature(float x,float y,float width){startX=lastX=x;startY=lastY=y;this.width=width;path.moveTo(x,y);}
+        void extend(float x,float y){
+            if(points>=MAX_SIGNATURE_POINTS||(x==lastX&&y==lastY))return;
+            path.lineTo(x,y);lastX=x;lastY=y;points++;
+        }
+        @Override public void draw(Canvas c,Paint p,boolean preview){
+            p.setColor(BLUE);p.setStrokeWidth(width);p.setStrokeJoin(Paint.Join.ROUND);p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStyle(Paint.Style.STROKE);
+            if(points>0)c.drawPath(path,p);
+            else{p.setStyle(Paint.Style.FILL);c.drawCircle(startX,startY,width/2,p);}
+        }
+    }
+    private static final class Block implements Mark {
+        final RectF rect=new RectF();final float x,y;
+        Block(float x,float y){this.x=x;this.y=y;extend(x,y);}
+        void extend(float rx,float ry){rect.set(Math.min(x,rx),Math.min(y,ry),Math.max(x,rx),Math.max(y,ry));}
+        boolean usable(float min){return rect.width()>=min&&rect.height()>=min;}
+        @Override public void draw(Canvas c,Paint p,boolean preview){
+            if(preview)p.setColor(0xB0000000);else p.setColor(Color.BLACK);
+            p.setStyle(Paint.Style.FILL);
+            p.setAntiAlias(false);
+            c.drawRect((float)Math.floor(rect.left),(float)Math.floor(rect.top),
+                (float)Math.ceil(rect.right),(float)Math.ceil(rect.bottom),p);
+            p.setAntiAlias(true);
+        }
+    }
+    private static final class Label implements Mark {
+        final Tool tool;final String value;final int width,height;
+        float x,y;
+        Label(Tool tool,String value,int width,int height,float x,float y){
+            this.tool=tool;this.value=value;this.width=width;this.height=height;this.x=x;this.y=y;
+        }
+        @Override public void draw(Canvas c,Paint p,boolean preview){
+            boolean watermark=tool==Tool.WATERMARK;
+            p.setTypeface(Typeface.create("sans-serif",watermark?Typeface.BOLD:Typeface.NORMAL));
+            p.setColor(watermark?CONFIDENTIAL:INK);p.setStyle(Paint.Style.FILL);
+            p.setTextAlign(Paint.Align.CENTER);
+            p.setTextSize(Math.max(8,Math.min(width,height)*(watermark?.085f:.04f)));
+            float available=width*(watermark?.74f:.92f);
+            float textWidth=p.measureText(value);
+            if(textWidth>available)p.setTextSize(p.getTextSize()*available/textWidth);
+            textWidth=p.measureText(value);
+            float half=textWidth/2+2;
+            float xx=Math.max(half,Math.min(width-half,x));
+            float low=-p.ascent()+2,high=height-p.descent()-2;
+            float yy=Math.max(low,Math.min(high,y));
+            if(watermark){
+                c.save();c.rotate(-24,xx,yy);c.drawText(value,xx,yy,p);c.restore();
+            }else c.drawText(value,xx,yy,p);
+        }
+    }
+
+    private static final class EditorView extends View {
+        final Activity activity;final Bitmap original;final int width,height;
+        final Paint bitmapPaint=new Paint(Paint.FILTER_BITMAP_FLAG);
+        final Paint markPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        final RectF imageBox=new RectF();
+        final ArrayList<Mark> changes=new ArrayList<>();
+        final ArrayList<Runnable> history=new ArrayList<>();
+        Tool tool=Tool.SIGN;
+        TextView hint;Button undo,save;
+        Mark live;
+        Label selected;
+        float oldX,oldY,scale;
+        int pointer=-1;
+        AlertDialog child;
+
+        EditorView(Activity activity,Bitmap original){
+            super(activity);
+            this.activity=activity;this.original=original;width=original.getWidth();height=original.getHeight();
+            setBackgroundColor(0xFFDAE8E3);
+            setContentDescription("Anteprima da modificare. Usa i comandi Firma, Testo, Filigrana e Oscura.");
+            setClickable(true);
+        }
+
+        void select(Tool next){
+            if(live!=null)cancelStroke();
+            tool=next;selected=null;refresh();
+        }
+        void showChild(AlertDialog overlay){
+            dismissChild();child=overlay;
+            overlay.setOnDismissListener(ignored->{if(child==overlay)child=null;});
+            overlay.show();
+        }
+        void dismissChild(){
+            AlertDialog overlay=child;child=null;
+            if(overlay!=null)overlay.dismiss();
+        }
+        void prompt(Tool next){
+            EditText input=new EditText(activity);
+            input.setSingleLine(true);input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(80)});
+            input.setHint(next==Tool.TEXT?"Scrivi un’annotazione":"Esempio: COPIA");
+            if(next==Tool.WATERMARK){input.setText("COPIA");input.selectAll();}
+            final AlertDialog edit=new AlertDialog.Builder(activity)
+                .setTitle(next==Tool.TEXT?"Aggiungi testo":"Aggiungi filigrana")
+                .setView(input).setNegativeButton("Annulla",null).setPositiveButton("Inserisci",null).create();
+            edit.setOnShowListener(d->edit.getButton(Dialog.BUTTON_POSITIVE).setOnClickListener(v->{
+                String value=input.getText().toString().trim();
+                if(value.isEmpty()){input.setError("Inserisci un testo");return;}
+                if(changes.size()>=MAX_CHANGES){input.setError("Troppe modifiche a questa pagina");return;}
+                select(next);
+                selected=new Label(next,value,width,height,width/2f,height/2f);
+                addMark(selected);refresh();edit.dismiss();
+            }));
+            Window w=edit.getWindow();
+            if(w!=null)w.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+            input.requestFocus();showChild(edit);
+        }
+        void remember(Runnable revert){
+            if(history.size()==MAX_CHANGES*4)history.remove(0);
+            history.add(revert);
+        }
+        void addMark(Mark mark){
+            changes.add(mark);
+            remember(()->changes.remove(mark));
+        }
+        void undo(){
+            if(live!=null){cancelStroke();return;}
+            if(!history.isEmpty())history.remove(history.size()-1).run();
+            selected=null;
+            for(int i=changes.size()-1;i>=0;i--){
+                Mark m=changes.get(i);
+                if(m instanceof Label&&((Label)m).tool==tool){selected=(Label)m;break;}
+            }
+            refresh();
+        }
+        boolean hasRedaction(){for(Mark m:changes)if(m instanceof Block)return true;return false;}
+        void refresh(){
+            if(hint!=null)switch(tool){
+                case SIGN:hint.setText("Firma: disegna direttamente sulla pagina. Non è una firma digitale.");break;
+                case TEXT:hint.setText("Testo: tocca o trascina sulla pagina per spostare l’ultima annotazione.");break;
+                case WATERMARK:hint.setText("Filigrana: tocca o trascina sulla pagina per spostarla.");break;
+                case REDACT:hint.setText("Oscura: trascina un riquadro che copra interamente il dato, con margine.");break;
+            }
+            if(undo!=null)undo.setEnabled(live!=null||!history.isEmpty());
+            if(save!=null)save.setEnabled(live==null&&!changes.isEmpty());
+            invalidate();
+        }
+
+        @Override protected void onSizeChanged(int vw,int vh,int oldW,int oldH){
+            int pad=dp(activity,8);
+            scale=Math.max(0,Math.min((vw-2f*pad)/width,(vh-2f*pad)/height));
+            float w=width*scale,h=height*scale;
+            imageBox.set((vw-w)/2,(vh-h)/2,(vw+w)/2,(vh+h)/2);
+        }
+        @Override protected void onDraw(Canvas c){
+            super.onDraw(c);
+            if(scale<=0||original.isRecycled())return;
+            c.save();
+            c.translate(imageBox.left,imageBox.top);
+            c.scale(scale,scale);
+            drawPage(c,true);
+            c.restore();
+        }
+        private void drawPage(Canvas c,boolean preview){
+            c.save();c.clipRect(0,0,width,height);
+            c.drawColor(Color.WHITE);
+            c.drawBitmap(original,null,new RectF(0,0,width,height),bitmapPaint);
+            // Redaction masks are applied last, independently of editing order.
+            for(Mark m:changes)if(!(m instanceof Block))m.draw(c,markPaint,preview);
+            if(live!=null&&live!=selected&&!(live instanceof Block))live.draw(c,markPaint,preview);
+            for(Mark m:changes)if(m instanceof Block)m.draw(c,markPaint,false);
+            if(live instanceof Block)live.draw(c,markPaint,true);
+            c.restore();
+        }
+        Bitmap flatten(){
+            Bitmap output=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
+            output.setHasAlpha(false);
+            drawPage(new Canvas(output),false);
+            return output;
+        }
+        @Override public boolean performClick(){return super.performClick();}
+        @Override public boolean onTouchEvent(MotionEvent e){
+            if(scale<=0)return false;
+            int action=e.getActionMasked();
+            if(action==MotionEvent.ACTION_DOWN){
+                float screenX=e.getX(),screenY=e.getY();
+                if(!imageBox.contains(screenX,screenY))return false;
+                float x=ux(screenX),y=uy(screenY);
+                boolean label=tool==Tool.TEXT||tool==Tool.WATERMARK;
+                if(label&&selected==null)return false;
+                if(!label&&changes.size()>=MAX_CHANGES){hint.setText("Limite modifiche: annulla l’ultima o crea la copia.");return true;}
+                pointer=e.getPointerId(0);
+                if(label){
+                    oldX=selected.x;oldY=selected.y;live=selected;selected.x=x;selected.y=y;
+                }else if(tool==Tool.SIGN)live=new Signature(x,y,Math.max(1.7f,Math.min(width,height)*.005f));
+                else live=new Block(x,y);
+                refresh();return true;
+            }
+            if(live==null)return false;
+            if(action==MotionEvent.ACTION_CANCEL||action==MotionEvent.ACTION_POINTER_DOWN){
+                cancelStroke();return true;
+            }
+            int i=e.findPointerIndex(pointer);
+            if(i<0){cancelStroke();return true;}
+            if(action==MotionEvent.ACTION_MOVE||action==MotionEvent.ACTION_UP){
+                if(live instanceof Signature)for(int j=0;j<e.getHistorySize();j++)
+                    update(ux(e.getHistoricalX(i,j)),uy(e.getHistoricalY(i,j)));
+                update(ux(e.getX(i)),uy(e.getY(i)));
+                if(action==MotionEvent.ACTION_UP){
+                    if(live==selected){
+                        Label label=selected;float startX=oldX,startY=oldY;
+                        if(label.x!=startX||label.y!=startY)remember(()->{label.x=startX;label.y=startY;});
+                    }else if(!(live instanceof Block)||((Block)live).usable(Math.max(1,2.5f/scale)))addMark(live);
+                    live=null;pointer=-1;performClick();
+                }
+                refresh();return true;
+            }
+            return true;
+        }
+        private void update(float x,float y){
+            if(live instanceof Signature)((Signature)live).extend(x,y);
+            else if(live instanceof Block)((Block)live).extend(x,y);
+            else if(live instanceof Label){Label p=(Label)live;p.x=x;p.y=y;}
+        }
+        private float ux(float x){return Math.max(0,Math.min(width,(x-imageBox.left)/scale));}
+        private float uy(float y){return Math.max(0,Math.min(height,(y-imageBox.top)/scale));}
+        private void cancelStroke(){
+            if(live!=null&&live==selected){selected.x=oldX;selected.y=oldY;}
+            live=null;pointer=-1;refresh();
+        }
+    }
+}
