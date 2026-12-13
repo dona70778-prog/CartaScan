@@ -171,6 +171,7 @@ public final class MainActivity extends Activity {
         illustratedRow(capture,illustratedAction(R.drawable.cartoon_qr,"Scansiona QR",false,this::scanLiveQr),
             illustratedAction(R.drawable.cartoon_import,"Importa file",false,this::pickFileMenu));
         add(body,capture,0);
+        add(body,officeHome(),12);
         illustratedRow(body,illustratedAction(R.drawable.cartoon_id,"Documenti d’identità",false,this::idScanMenu),
             illustratedAction(R.drawable.cartoon_backup,"Protezione e backup",false,this::archiveSettings));
         add(body,text("Le scansioni restano sul dispositivo.",13,MUTED,false),12);
@@ -938,6 +939,60 @@ public final class MainActivity extends Activity {
         clip.getDescription().setExtras(metadata);
         ((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(clip);
     }
+    private View officeHome(){
+        LinearLayout box=surface();
+        add(box,text("Esporta in Office",17,INK,true),0);
+        add(box,text("Scegli il formato, poi una scansione.",13,MUTED,false),3);
+        LinearLayout row=new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);row.setBaselineAligned(false);
+        addOfficeTile(row,R.drawable.cartoon_word,"Word",OfficeExport.Format.DOCX);
+        addOfficeTile(row,R.drawable.cartoon_excel,"Excel",OfficeExport.Format.XLSX);
+        addOfficeTile(row,R.drawable.cartoon_powerpoint,"PowerPoint",OfficeExport.Format.PPTX);
+        add(box,row,8);return box;
+    }
+    private void addOfficeTile(LinearLayout row,int icon,String label,OfficeExport.Format format){
+        LinearLayout tile=new LinearLayout(this);tile.setOrientation(LinearLayout.VERTICAL);tile.setGravity(Gravity.CENTER);
+        tile.setMinimumHeight(dp(74));tile.setPadding(dp(3),dp(5),dp(3),dp(5));
+        tile.setBackground(new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x30798b9c),round(0xfff0f3f6,11),null));
+        ImageView picture=new ImageView(this);picture.setImageResource(icon);
+        picture.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        tile.addView(picture,new LinearLayout.LayoutParams(dp(42),dp(42)));
+        TextView caption=text(label,13,INK,true);caption.setGravity(Gravity.CENTER);
+        caption.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        add(tile,caption,3);
+        tile.setContentDescription(officeLabel(format));tile.setFocusable(true);
+        tile.setAccessibilityDelegate(new View.AccessibilityDelegate(){
+            @Override public void onInitializeAccessibilityNodeInfo(View host,android.view.accessibility.AccessibilityNodeInfo node){
+                super.onInitializeAccessibilityNodeInfo(host,node);node.setClassName(Button.class.getName());
+            }
+        });
+        tile.setOnClickListener(v->{if(!busy&&mayShow())selectOfficeDocument(format);});
+        LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(0,-1,1);
+        if(row.getChildCount()>0)size.leftMargin=dp(6);
+        row.addView(tile,size);
+    }
+    private void selectOfficeDocument(OfficeExport.Format format){
+        File[] dirs=library.listFiles(f->f.isDirectory()&&ID.matcher(f.getName()).matches());
+        ArrayList<Doc> options=new ArrayList<>();
+        if(dirs!=null)for(File folder:dirs)try{options.add(read(folder.getName()));}catch(Exception ignored){}
+        options.sort(Comparator.comparingLong((Doc d)->new File(d.dir,"index.json").lastModified()).reversed());
+        if(options.isEmpty()){
+            showDialog(new AlertDialog.Builder(this).setTitle(officeLabel(format))
+                .setMessage("Prima serve una scansione. Acquisisci un documento o importalo, poi torna a questa icona.")
+                .setNegativeButton("Chiudi",null).setNeutralButton("Importa file",(d,w)->pickFileMenu())
+                .setPositiveButton("Scansiona",(d,w)->scan(null,LIMIT)));
+            return;
+        }
+        String[] names=new String[options.size()];
+        for(int i=0;i<names.length;i++){
+            Doc d=options.get(i);
+            names[i]=d.name+" · "+d.sheets.size()+(d.sheets.size()==1?" pagina":" pagine")+(d.folder.isEmpty()?"":" · "+d.folder);
+        }
+        showDialog(new AlertDialog.Builder(this).setTitle("Scegli una scansione · "+officeLabel(format))
+            .setItems(names,(d,which)->prepareOffice(options.get(which),format)).setNegativeButton("Annulla",null));
+    }
+
     private static String officeLabel(OfficeExport.Format format){
         switch(format){
             case DOCX:return "Word · DOCX";

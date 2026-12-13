@@ -27,7 +27,7 @@ La home riunisce scansione, importazione e ricerca nell’archivio. **Scansiona 
 
 ## Novità della 1.1 beta
 
-La home usa una palette grigio acciaio e argento con icone illustrate originali per scanner, QR, importazione, documenti, backup e archivio. I pulsanti mantengono le etichette; Aggiorna resta arancione in alto a destra.
+La home usa una palette grigio acciaio e argento con icone illustrate originali per scanner, QR, importazione, documenti, backup e archivio. I pulsanti mantengono le etichette; Aggiorna resta arancione in alto a destra. In home, Word, Excel e PowerPoint aprono direttamente la scelta di una scansione per quel formato.
 
 ### OCR esteso, documenti d’identità e strumenti foto
 
