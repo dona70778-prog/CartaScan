@@ -10,7 +10,7 @@ Scanner di documenti originale in italiano, separato da iScanner e AppTecnico. N
 - Unisci due documenti in una nuova copia: gli originali restano intatti.
 - Salva un PDF multipagina nell’app File o condividi PDF/JPG da Android. Non importa archivi AppTecnico né estrae schede clienti. Per una distinta, si può condividere il JPG ed eventualmente importarlo da galleria nell’app che lo supporta.
 
-## Funzioni della beta 4
+## Funzioni
 
 - Modifica una pagina su una nuova copia: firma disegnata, testo, filigrana, oscuramento opaco e annullamento. Non è una firma digitale qualificata. L’originale resta intatto: per non divulgare informazioni oscurate condividi solo la copia modificata.
 - Organizza per cartella, cerca per nome, oppure estrai alcune pagine in un nuovo documento.
@@ -21,7 +21,7 @@ Scanner di documenti originale in italiano, separato da iScanner e AppTecnico. N
 - **Aggiorna**, in alto a destra, controlla solo le release stabili della repository pubblica [CartaScan](https://github.com/dona70778-prog/CartaScan). Prima dell’installatore verifica dimensione, SHA-256, versione, pacchetto e firma. Non installa in automatico. Finché non c’è un rilascio stabile indica che non ci sono aggiornamenti.
 - Non sono inclusi cloud, analisi matematica, misurazione foto o conteggio automatico degli oggetti.
 
-## Home e lettore QR diretto (beta 5)
+## Home e lettore QR diretto
 
 La home riunisce scansione, importazione e ricerca nell’archivio. **Scansiona QR** apre la fotocamera tramite Google Play Services, senza creare un documento. Mostra il contenuto come testo e permette di copiarlo; non apre né registra automaticamente collegamenti. Al primo avvio il componente Google Code Scanner può richiedere Internet. La lettura da immagini già importate rimane disponibile. [Documentazione Google](https://developers.google.com/ml-kit/vision/barcode-scanning/code-scanner).
 
@@ -30,6 +30,6 @@ Con JDK 17 e i pacchetti Python pypdf e pymupdf: python tools/verify_searchable.
 
 ## Sviluppo
 JDK 17+, Android SDK 36, Gradle 9.3.1. Impostare ANDROID_HOME alla propria installazione e aprire la cartella in Android Studio (o eseguire il wrapper, se presente): `gradlew.bat :app:assembleDebug`.
-La build beta usa una firma di sviluppo. Non sostituisce altre app; non è pensata per Play Store. Esportare i documenti prima di disinstallare: l’archivio locale viene rimosso con l’app.
+La build di prova usa la firma locale di sviluppo. La prima release GitHub mantiene lo stesso certificato per aggiornare in app dalla beta, ma ha il debug disattivato. Per la build release, l’opzione locale di continuità è -PcartascanBetaContinuity=true: usarla solo sulla macchina di pubblicazione e verificare la firma contro l’APK installato in precedenza. Non pubblicare chiavi o password. Non è una distribuzione Play Store. Esportare i documenti prima di disinstallare: l’archivio locale viene rimosso con l’app.
 
 Fonti per l’SDK: https://developers.google.com/ml-kit/vision/doc-scanner/android e https://developers.google.com/ml-kit/vision/text-recognition/v2/android .

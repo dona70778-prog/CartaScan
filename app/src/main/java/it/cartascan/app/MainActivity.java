@@ -178,7 +178,7 @@ public final class MainActivity extends Activity {
             @Override public void afterTextChanged(android.text.Editable value){}
         });
         body.setFocusableInTouchMode(true);body.requestFocus();
-        add(body,text("CartaScan 1.0.0 · beta 5",12,MUTED,false),22);
+        add(body,text("CartaScan "+BuildConfig.VERSION_NAME,12,MUTED,false),22);
     }
 
     private void open(String id){current=id;page=0;render();}
