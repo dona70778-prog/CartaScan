@@ -334,7 +334,7 @@ public final class MainActivity extends Activity {
             else Toast.makeText(this,tr("Documento incompleto: nessuna pagina salvata."),Toast.LENGTH_LONG).show();
             return;
         }
-        run(tr("Salvataggio delle pagine."),()->store(uris,append,completedType),this::open);
+        run(tr("Salvataggio delle pagine."),()->store(uris,append,completedType,request==SCAN),this::open);
     }
 
     private Doc read(String id) throws Exception {
@@ -357,15 +357,14 @@ public final class MainActivity extends Activity {
         try{stream.write(j.toString().getBytes(StandardCharsets.UTF_8));dst.finishWrite(stream);}
         catch(Exception e){dst.failWrite(stream);throw e;}
     }
-    private String store(List<Uri> uris,String id,String namePrefix) throws Exception {
+    private String store(List<Uri> uris,String id,String namePrefix,boolean fromScanner) throws Exception {
         Doc d=id==null?new Doc(new File(library,UUID.randomUUID().toString()),(namePrefix==null?tr("Scansione"):namePrefix)+" "+new SimpleDateFormat("dd-MM-yyyy HH.mm",Locale.ITALY).format(new Date())):read(id);
         if(d.sheets.size()+uris.size()>LIMIT)throw new IOException(tr("Puoi salvare al massimo ")+LIMIT+tr(" pagine in un documento."));
         if(id==null&&!d.dir.mkdir())throw new IOException(tr("Spazio non disponibile."));
         ArrayList<File> created=new ArrayList<>();
         try{
             for(Uri uri:uris){
-                if(uri==null||!"content".equals(uri.getScheme()))throw new IOException(tr("File non valido."));
-                Bitmap bitmap=decode(ImageDecoder.createSource(getContentResolver(),uri),2560);
+                Bitmap bitmap=decode(scanImageSource(uri,fromScanner),2560);
                 String name=UUID.randomUUID()+".jpg";File f=new File(d.dir,name);created.add(f);
                 try(FileOutputStream s=new FileOutputStream(f)){
                     if(!bitmap.compress(Bitmap.CompressFormat.JPEG,92,s))throw new IOException(tr("Impossibile salvare l’immagine."));
@@ -378,6 +377,23 @@ public final class MainActivity extends Activity {
             if(id==null)d.dir.delete();
             throw e;
         }
+    }
+    private ImageDecoder.Source scanImageSource(Uri uri,boolean fromScanner) throws IOException {
+        if(uri!=null&&ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())){
+            return ImageDecoder.createSource(getContentResolver(),uri);
+        }
+        // ML Kit may hand back a JPEG in this app's private cache as a file URI.
+        // Never allow file URIs from the document picker or paths outside the cache.
+        if(fromScanner&&uri!=null&&ContentResolver.SCHEME_FILE.equals(uri.getScheme())
+                &&(uri.getAuthority()==null||uri.getAuthority().isEmpty())
+                &&uri.getPath()!=null&&uri.getPath().startsWith("/")){
+            File cache=getCacheDir().getCanonicalFile();
+            File image=new File(uri.getPath()).getCanonicalFile();
+            if(image.toPath().startsWith(cache.toPath())&&image.isFile()){
+                return ImageDecoder.createSource(image);
+            }
+        }
+        throw new IOException(tr("File non valido."));
     }
     private static Bitmap decode(ImageDecoder.Source src,int bound) throws IOException {
         return ImageDecoder.decodeBitmap(src,(d,info,s)->{
