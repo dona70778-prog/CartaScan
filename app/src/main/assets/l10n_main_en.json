@@ -193,5 +193,7 @@
   "Operazione non riuscita. Riprova con un altro file.": "The operation failed. Try another file.",
   "Scegli una password di almeno 12 caratteri, senza spazi alle estremità.": "Choose a password with at least 12 characters and no spaces at either end.",
   "Il PDF da proteggere non è disponibile o supera 100 MB.": "The PDF to protect is unavailable or larger than 100 MB.",
-  "Il backup non è valido o la frase è errata.": "The backup is invalid or the passphrase is wrong."
+  "Il backup non è valido o la frase è errata.": "The backup is invalid or the passphrase is wrong.",
+  "Foto da File": "Photo from Files",
+  "Il selettore non ha fornito una foto leggibile. Riprova con Foto o immagine.": "The picker did not return a readable photo. Try Photo or image again."
 }
