@@ -10,6 +10,8 @@ import android.database.Cursor;
 import android.os.ParcelFileDescriptor;
 import android.provider.OpenableColumns;
 import android.os.Bundle;
+import android.os.Build;
+import android.provider.MediaStore;
 import android.util.AtomicFile;
 import android.view.*;
 import android.widget.*;
@@ -286,6 +288,15 @@ public final class MainActivity extends Activity {
             }).addOnFailureListener(this,e->{busy=false;info(tr("Lo scanner non è disponibile. Controlla Google Play Services e la connessione al primo avvio, oppure usa Importa foto."));});
     }
     private void pick(){
+        if(Build.VERSION.SDK_INT>=33){
+            Intent photos=new Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*");
+            photos.putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX,Math.min(LIMIT,MediaStore.getPickImagesMaxLimit()));
+            try{startActivityForResult(photos,IMPORT);return;}
+            catch(ActivityNotFoundException ignored){/* Use the document picker instead. */}
+        }
+        pickImageFile();
+    }
+    private void pickImageFile(){
         Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE);
         i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);
         try{startActivityForResult(i,IMPORT);}catch(ActivityNotFoundException e){info(tr("Il selettore di immagini non è disponibile."));}
@@ -322,9 +333,11 @@ public final class MainActivity extends Activity {
         if(request==SCAN){
             GmsDocumentScanningResult resultPages=GmsDocumentScanningResult.fromActivityResultIntent(data);
             if(resultPages!=null&&resultPages.getPages()!=null) for(GmsDocumentScanningResult.Page p:resultPages.getPages())uris.add(p.getImageUri());
-        }else if(data.getClipData()!=null) {
-            for(int i=0;i<data.getClipData().getItemCount()&&i<=LIMIT;i++)uris.add(data.getClipData().getItemAt(i).getUri());
-        }else if(data.getData()!=null) uris.add(data.getData());
+        }else{
+            List<Uri> selected=selectedImages(data);
+            if(selected==null){info(tr("Il selettore non ha fornito una foto leggibile. Riprova con Foto o immagine."));return;}
+            uris.addAll(selected);
+        }
         if(uris.isEmpty()){info(tr("Nessuna pagina ricevuta."));return;}
         String append=request==IMPORT?current:scanAppend;
         if(request==SCAN)scanAppend=null;
@@ -335,6 +348,24 @@ public final class MainActivity extends Activity {
             return;
         }
         run(tr("Salvataggio delle pagine."),()->store(uris,append,completedType,request==SCAN),this::open);
+    }
+
+    private static List<Uri> selectedImages(Intent result){
+        LinkedHashSet<Uri> clip=new LinkedHashSet<>();
+        ClipData items=result.getClipData();
+        if(items!=null)for(int i=0;i<items.getItemCount();i++){
+            Uri uri=items.getItemAt(i).getUri();
+            if(uri==null)continue; // Some pickers include non-image metadata items.
+            if(!ContentResolver.SCHEME_CONTENT.equals(uri.getScheme()))return null;
+            clip.add(uri);
+            if(clip.size()>LIMIT)break; // Retain one overflow item so the whole import is rejected.
+        }
+        Uri primary=result.getData();
+        if(primary!=null&&!ContentResolver.SCHEME_CONTENT.equals(primary.getScheme()))return null;
+        ArrayList<Uri> selected=new ArrayList<>();
+        if(primary!=null&&!clip.contains(primary))selected.add(primary);
+        selected.addAll(clip);
+        return selected;
     }
 
     private Doc read(String id) throws Exception {
@@ -782,8 +813,8 @@ public final class MainActivity extends Activity {
     }
     private void pickFileMenu(){
         showDialog(new AlertDialog.Builder(this).setTitle(tr("Importa un file"))
-            .setItems(new String[]{tr("Foto o immagine"),tr("Documento PDF")},(dialog,choice)->{
-                if(choice==0)pick();else pickPdf();
+            .setItems(new String[]{tr("Foto o immagine"),tr("Foto da File"),tr("Documento PDF")},(dialog,choice)->{
+                if(choice==0)pick();else if(choice==1)pickImageFile();else pickPdf();
             }).setNegativeButton(tr("Annulla"),null));
     }
     private View archiveCard(Doc doc){
