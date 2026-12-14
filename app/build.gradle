@@ -7,8 +7,8 @@ android {
    applicationId 'it.cartascan.app'
    minSdk 28
    targetSdk 35
-   versionCode 12
-   versionName '1.2.0'
+   versionCode 13
+   versionName '1.3.0'
  }
  buildTypes {
    release {
@@ -34,4 +34,11 @@ dependencies {
  implementation 'com.google.mlkit:barcode-scanning:17.3.0'
  implementation 'com.google.android.gms:play-services-code-scanner:16.1.0'
  implementation('com.tom-roush:pdfbox-android:2.0.27.0') { exclude group: 'org.bouncycastle' }
+
+ // Apache POI per import Office (DOCX, XLSX, PPTX) - solo estrazione testo offline
+ implementation 'org.apache.poi:poi-ooxml:5.3.0'
+ implementation 'org.apache.commons:commons-compress:1.27.0'
+
+ // WorkManager per batch OCR offline
+ implementation 'androidx.work:work-runtime:2.9.0'
 }

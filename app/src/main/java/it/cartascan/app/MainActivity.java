@@ -37,9 +37,15 @@ import java.text.SimpleDateFormat;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.regex.Pattern;
+import it.cartascan.app.MultiImageToPdf;
+import it.cartascan.app.IOfficeImport;
+import it.cartascan.app.PdfCompressor;
+import it.cartascan.app.BatchOcrManager;
+import it.cartascan.app.DocumentTemplate;
+import it.cartascan.app.ZipExport;
 
 public final class MainActivity extends Activity {
-    private static final int SCAN=1, IMPORT=2, EXPORT=3, IMPORT_PDF=4, EXPORT_TXT=5, EXPORT_SEARCHABLE=6, BACKUP_IN=7, BACKUP_OUT=8, LIMIT=20;
+    private static final int SCAN=1, IMPORT=2, EXPORT=3, IMPORT_PDF=4, EXPORT_TXT=5, EXPORT_SEARCHABLE=6, BACKUP_IN=7, BACKUP_OUT=8, IMPORT_OFFICE=9, IMPORT_IMAGES_TO_PDF=10, COMPRESS_PDF=11, ZIP_EXPORT=12, LIMIT=20;
     private static final int INK=0xff232831, STEEL=0xff363d47, SLATE=0xff465260,
         PAPER=0xffeff1f4, WHITE=0xffffffff, MUTED=0xff515b68, ORANGE=0xffffbe80;
     private static final Pattern ID=Pattern.compile("[0-9a-f-]{36}");
@@ -53,6 +59,8 @@ public final class MainActivity extends Activity {
     private ScrollView scroll;
     private android.app.ProgressDialog progress;
     private String current, pending, scanAppend, searchableDraft;
+    private File compressSourcePdf;
+    private PdfCompressor.Quality compressQuality=PdfCompressor.Quality.MEDIUM;
     private String scanType;
     private int scanRequired;
     private int activeScript;
@@ -176,6 +184,46 @@ public final class MainActivity extends Activity {
         add(body,officeHome(),12);
         illustratedRow(body,illustratedAction(R.drawable.cartoon_id,tr("Documenti d’identità"),false,this::idScanMenu),
             illustratedAction(R.drawable.cartoon_backup,tr("Protezione e backup"),false,this::archiveSettings));
+        illustratedRow(body,illustratedAction(R.drawable.cartoon_scan,tr("OCR Batch"),false,()->{
+            File[] dirs=library.listFiles(f->f.isDirectory()&&ID.matcher(f.getName()).matches());
+            ArrayList<BatchOcrManager.DocInfo> allDocs=new ArrayList<>();
+            if(dirs!=null)for(File dir:dirs){
+                try{
+                    Doc d=read(dir.getName());
+                    allDocs.add(new BatchOcrManager.DocInfo(d.dir.getName(),d.name,d.sheets.size()));
+                }catch(Exception ignored){}
+            }
+            BatchOcrManager.showBatchOcrDialog(this,allDocs,activeScript,()->render());
+        }),illustratedAction(R.drawable.cartoon_qr,tr("QR Batch"),false,()->{
+            // TODO: Implement QR batch scanning
+            info(tr("Scansione QR batch non ancora implementata."));
+        }));
+        illustratedRow(body,illustratedAction(R.drawable.cartoon_import,tr("Template (Biglietto/Ricevuta/Contratto)"),false,()->{
+            File[] dirs=library.listFiles(f->f.isDirectory()&&ID.matcher(f.getName()).matches());
+            ArrayList<DocumentTemplate.DocInfo> allDocs=new ArrayList<>();
+            if(dirs!=null)for(File dir:dirs){
+                try{
+                    Doc d=read(dir.getName());
+                    allDocs.add(new DocumentTemplate.DocInfo(d.dir.getName(),d.name,d.sheets.size()));
+                }catch(Exception ignored){}
+            }
+            DocumentTemplate.showTemplateDialog(this,allDocs,activeScript,()->render());
+        }),illustratedAction(R.drawable.cartoon_scan,tr("Anteprima Template"),false,()->{
+            info(tr("Seleziona un documento per vedere l'anteprima del template."));
+        }));
+        illustratedRow(body,illustratedAction(R.drawable.cartoon_backup,tr("Export ZIP Multi-formato"),false,()->{
+            File[] dirs=library.listFiles(f->f.isDirectory()&&ID.matcher(f.getName()).matches());
+            ArrayList<ZipExport.DocInfo> allDocs=new ArrayList<>();
+            if(dirs!=null)for(File dir:dirs){
+                try{
+                    Doc d=read(dir.getName());
+                    allDocs.add(new ZipExport.DocInfo(d.dir.getName(),d.name,d.sheets.size()));
+                }catch(Exception ignored){}
+            }
+            ZipExport.showExportDialog(this,allDocs,activeScript,ZIP_EXPORT,()->render());
+        }),illustratedAction(R.drawable.cartoon_qr,tr("Anteprima Export"),false,()->{
+            info(tr("Seleziona documenti e formati per vedere l'anteprima dell'export."));
+        }));
         add(body,btn(tr("Lingua")+" · "+(L10n.isEnglish(this)?"English":"Italiano"),false,this::chooseLanguage),8);
         add(body,text(tr("Le scansioni restano sul dispositivo."),13,MUTED,false),12);
         add(body,text(tr("Archivio"),22,INK,true),25);
@@ -236,6 +284,7 @@ public final class MainActivity extends Activity {
         add(body,btn(tr("Salva PDF"),true,()->pickPdfMode(d,false)),12);
         row(body,btn(tr("Condividi PDF"),false,()->pickPdfMode(d,true)),btn(tr("Condividi JPG"),false,()->jpg(d,sheet)));
         row(body,btn(tr("Unisci documenti"),false,()->mergePicker(d)),btn(tr("Esporta Office"),false,()->office(d)));
+        row(body,btn(tr("Comprimi PDF"),false,()->compressPdf(d)),btn(tr("Esporta TXT"),false,()->pickTxt(d)));
         illustratedRow(body,illustratedAction(R.drawable.cartoon_scan,tr("Scrittura OCR"),false,this::ocrScriptPicker),
             illustratedAction(R.drawable.cartoon_tools,tr("Strumenti foto"),false,()->photoTools(d,sheet)));
         add(body,btn(tr("Elimina documento"),false,()->confirm(tr("Eliminare il documento e le pagine?"),()->run("Eliminazione…",()->{
@@ -321,6 +370,54 @@ public final class MainActivity extends Activity {
                 Uri incoming=data.getData();
                 run(tr("Importazione PDF…"),()->importPdf(incoming),this::open);
             }
+            return;
+        }
+        if(request==IMPORT_OFFICE){
+            if(result==RESULT_OK&&data!=null&&data.getData()!=null){
+                Uri incoming=data.getData();
+                run(tr("Importazione documento Office…"),()->importOffice(incoming),this::open);
+            }
+            return;
+        }
+        if(request==IMPORT_IMAGES_TO_PDF){
+            if(result==RESULT_OK&&data!=null){
+                List<Uri> selected=selectedImages(data);
+                if(selected==null||selected.isEmpty()){
+                    info(tr("Il selettore non ha fornito immagini leggibili."));
+                    return;
+                }
+                run(tr("Creazione PDF da immagini…"),()->importImagesToPdf(selected),this::open);
+            }
+            return;
+        }
+        if(request==COMPRESS_PDF){
+            if(result==RESULT_OK&&data!=null&&data.getData()!=null&&compressSourcePdf!=null){
+                Uri destination=data.getData();
+                run(tr("Compressione PDF…"),()->{
+                    File outputPdf=new File(getCacheDir(),"compressed_"+System.currentTimeMillis()+".pdf");
+                    Uri sourceUri=FileProvider.getUriForFile(this,getPackageName()+".files",compressSourcePdf);
+                    boolean ok=PdfCompressor.compress(this,sourceUri,outputPdf,compressQuality);
+                    if(ok){
+                        try(OutputStream o=getContentResolver().openOutputStream(destination,"wt")){
+                            if(o==null)throw new IOException(tr("Destinazione non disponibile."));
+                            Files.copy(outputPdf.toPath(),o);
+                        }
+                    }else{
+                        throw new IOException(tr("Compressione fallita."));
+                    }
+                    return outputPdf;
+                },f->{
+                    compressSourcePdf=null;
+                    if(f!=null&&f.exists()){Toast.makeText(this,tr("PDF compresso salvato"),Toast.LENGTH_LONG).show();}
+                    else info(tr("Errore durante la compressione."));
+                });
+            }else{
+                compressSourcePdf=null;
+            }
+            return;
+        }
+        if(request==ZIP_EXPORT){
+            ZipExport.handleExportResult(this, request, result, data, ()->render());
             return;
         }
         if(request==EXPORT){
@@ -506,6 +603,43 @@ public final class MainActivity extends Activity {
         i.putExtra(Intent.EXTRA_STREAM,u);i.setClipData(ClipData.newRawUri(tr("Documento"),u));i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         startActivity(Intent.createChooser(i,tr("Condividi documento")));
     }
+    private void compressPdf(Doc d){
+        run(tr("Preparazione PDF per compressione…"),()->{
+            File sourcePdf=output(d,safeName(d.name)+"_source.pdf");
+            imagePdf(d,sourcePdf);
+            return sourcePdf;
+        },sourcePdf->{
+            if(sourcePdf==null||!sourcePdf.exists()){info(tr("Errore preparazione PDF."));return;}
+            compressSourcePdf=sourcePdf;
+            // Show quality picker
+            String[] labels={PdfCompressor.Quality.HIGH.label,PdfCompressor.Quality.MEDIUM.label,PdfCompressor.Quality.LOW.label};
+            showDialog(new AlertDialog.Builder(this).setTitle(tr("Comprimi PDF"))
+                .setSingleChoiceItems(labels,1,(dialog,which)->{
+                    dialog.dismiss();
+                    compressQuality=PdfCompressor.Quality.values()[which];
+                    // Show destination picker
+                    Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/pdf").addCategory(Intent.CATEGORY_OPENABLE);
+                    i.putExtra(Intent.EXTRA_TITLE,safeName(d.name)+"_compressed.pdf");
+                    try{startActivityForResult(i,COMPRESS_PDF);}catch(ActivityNotFoundException e){info(tr("Selettore file non disponibile."));}
+                })
+                .setNegativeButton(tr("Annulla"),null));
+        });
+    }
+    private void pickTxt(Doc d){
+        run(tr("Estrazione testo…"),()->{
+            StringBuilder t=new StringBuilder();
+            for(Sheet s:d.sheets){
+                Bitmap b=bitmap(d,s,2240);
+                try(var recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)){
+                    com.google.mlkit.vision.text.Text result=Tasks.await(recognizer.process(com.google.mlkit.vision.common.InputImage.fromBitmap(b,0)));
+                    if(result!=null)t.append(result.getText()).append("\n\n");
+                }finally{b.recycle();}
+            }
+            File txtFile=output(d,safeName(d.name)+".txt");
+            Files.write(txtFile.toPath(),t.toString().getBytes(StandardCharsets.UTF_8));
+            return txtFile;
+        },file->{if(file!=null&&file.exists())share(file,"text/plain");else info(tr("Errore estrazione testo."));});
+    }
     private void ocrScriptPicker(){
         showDialog(new AlertDialog.Builder(this).setTitle(tr("Scrittura da riconoscere"))
             .setSingleChoiceItems(scriptsForUi(),activeScript,(dialog,which)->{
@@ -622,6 +756,28 @@ public final class MainActivity extends Activity {
         try{startActivityForResult(i,IMPORT_PDF);}catch(ActivityNotFoundException e){info(tr("Il selettore dei PDF non è disponibile."));}
     }
 
+    private void pickOffice() {
+        // MIME types per Office Open XML
+        String[] mimeTypes = {
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document", // DOCX
+            "application/msword", // DOC (legacy)
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", // XLSX
+            "application/vnd.ms-excel", // XLS (legacy)
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation", // PPTX
+            "application/vnd.ms-powerpoint" // PPT (legacy)
+        };
+        Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        i.putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes);
+        try{startActivityForResult(i,IMPORT_OFFICE);}catch(ActivityNotFoundException e){info(tr("Il selettore dei documenti Office non è disponibile."));}
+    }
+
+    private void pickImagesToPdf() {
+        Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE);
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        try{startActivityForResult(i,IMPORT_IMAGES_TO_PDF);}catch(ActivityNotFoundException e){info(tr("Il selettore di immagini non è disponibile."));}
+    }
+
     private String pdfName(Uri uri){
         try(Cursor c=getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){
             if(c!=null&&c.moveToFirst()){
@@ -677,6 +833,157 @@ public final class MainActivity extends Activity {
         }finally{
             if(bound)ctx.unbindService(link);
             source.delete();
+            if(!committed&&draft.dir.exists())try{deleteTree(draft.dir);}catch(IOException ignored){}
+        }
+    }
+
+    private String importOffice(Uri uri) throws Exception {
+        if(!"content".equals(uri.getScheme()))throw new IOException(tr("Documento non valido."));
+        String name=officeName(uri);
+        Doc draft=new Doc(new File(library,UUID.randomUUID().toString()),name);
+
+        // Estrae il testo via OfficeImportService
+        CompletableFuture<IOfficeImport> remote=new CompletableFuture<>();
+        ServiceConnection link=new ServiceConnection(){
+            @Override public void onServiceConnected(ComponentName name,android.os.IBinder binder){remote.complete(IOfficeImport.Stub.asInterface(binder));}
+            @Override public void onServiceDisconnected(ComponentName name){remote.completeExceptionally(new IOException(tr("Servizio import Office non disponibile.")));}
+            @Override public void onNullBinding(ComponentName name){onServiceDisconnected(name);}
+            @Override public void onBindingDied(ComponentName name){onServiceDisconnected(name);}
+        };
+        android.content.Context ctx=getApplicationContext();
+        boolean bound=false, committed=false;
+        try{
+            // Copia il file in cache per il servizio
+            File source=File.createTempFile("office-import-",".tmp",getCacheDir());
+            try(InputStream input=getContentResolver().openInputStream(uri);
+                OutputStream out=new BufferedOutputStream(new FileOutputStream(source))){
+                if(input==null)throw new IOException(tr("Documento non leggibile."));
+                byte[] chunk=new byte[32768];long bytes=0;int n;
+                while((n=input.read(chunk))!=-1){
+                    bytes+=n;if(bytes>PDF_IMPORT_LIMIT)throw new IOException(tr("Il documento supera 80 MB."));
+                    out.write(chunk,0,n);
+                }
+            }
+
+            bound=ctx.bindService(new Intent(ctx,OfficeImportService.class),link,Context.BIND_AUTO_CREATE);
+            if(!bound)throw new IOException(tr("Servizio import Office non disponibile."));
+
+            IOfficeImport parser=remote.get(20,TimeUnit.SECONDS);
+            String extractedText;
+            try(ParcelFileDescriptor fd=ParcelFileDescriptor.open(source,ParcelFileDescriptor.MODE_READ_ONLY)){
+                if(!parser.isSupportedFormat(fd)){
+                    throw new IOException(tr("Formato non supportato. Usa DOCX, XLSX o PPTX."));
+                }
+                extractedText=parser.extractText(fd);
+            }
+
+            if(extractedText==null||extractedText.trim().isEmpty()){
+                throw new IOException(tr("Nessun testo estraibile dal documento."));
+            }
+
+            // Salva il testo estratto come file di testo nel documento
+            if(!draft.dir.mkdir())throw new IOException(tr("Spazio non disponibile."));
+            File textFile=new File(draft.dir,"content.txt");
+            try(FileOutputStream fos=new FileOutputStream(textFile)){
+                fos.write(extractedText.getBytes(StandardCharsets.UTF_8));
+            }
+            // Crea una pagina placeholder (immagine bianca) per rappresentare il documento nell'archivio
+            android.graphics.Bitmap placeholder=android.graphics.Bitmap.createBitmap(800,1130,android.graphics.Bitmap.Config.ARGB_8888);
+            placeholder.eraseColor(0xFFFFFFFF);
+            String pageName=UUID.randomUUID()+".jpg";
+            File pageFile=new File(draft.dir,pageName);
+            try(FileOutputStream fos=new FileOutputStream(pageFile)){
+                placeholder.compress(android.graphics.Bitmap.CompressFormat.JPEG,92,fos);
+            }
+            placeholder.recycle();
+            draft.sheets.add(new Sheet(pageName,0));
+
+            // Salva anche il testo per ricerca/OCR futuro
+            File indexFile=new File(draft.dir,"index.json");
+            org.json.JSONObject j=new org.json.JSONObject();
+            j.put("name",draft.name);
+            j.put("folder","");
+            org.json.JSONArray pages=new org.json.JSONArray();
+            pages.put(new org.json.JSONObject().put("file",pageName).put("turn",0).put("textExtracted",true));
+            j.put("pages",pages);
+            java.nio.file.Files.write(indexFile.toPath(),j.toString().getBytes(StandardCharsets.UTF_8));
+
+            committed=true;
+            source.delete();
+            return draft.dir.getName();
+        }finally{
+            if(bound)ctx.unbindService(link);
+            if(!committed&&draft.dir.exists())try{deleteTree(draft.dir);}catch(IOException ignored){}
+        }
+    }
+
+    private String officeName(Uri uri){
+        try(android.database.Cursor c=getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){
+            if(c!=null&&c.moveToFirst()){
+                String n=c.getString(0);
+                if(n!=null){
+                    n=n.replaceFirst("(?i)\\.(docx|doc|xlsx|xls|pptx|ppt)$","").replaceAll("[\\p{Cntrl}]"," ").trim();
+                    if(!n.isEmpty())return n.substring(0,Math.min(n.length(),80));
+                }
+            }
+        }catch(RuntimeException ignored){}
+        return tr("Documento Office importato");
+    }
+
+    private String importImagesToPdf(List<Uri> uris) throws Exception {
+        if(uris==null||uris.isEmpty())throw new IOException(tr("Nessuna immagine selezionata."));
+        if(uris.size()>LIMIT)throw new IOException(tr("Puoi importare al massimo ")+LIMIT+tr(" immagini alla volta."));
+
+        String name=tr("Da immagini ")+new java.text.SimpleDateFormat("dd-MM-yyyy HH.mm",java.util.Locale.ITALY).format(new java.util.Date());
+        Doc draft=new Doc(new File(library,UUID.randomUUID().toString()),name);
+
+        File outputPdf=new File(draft.dir,UUID.randomUUID()+".pdf");
+        if(!draft.dir.mkdir())throw new IOException(tr("Spazio non disponibile."));
+
+        boolean ok=new MultiImageToPdf.Builder(this)
+            .addUris(uris)
+            .fitToPage(true)
+            .marginPercent(0.02f)
+            .build(outputPdf);
+
+        if(!ok||!outputPdf.exists()||outputPdf.length()==0){
+            throw new IOException(tr("Impossibile creare il PDF."));
+        }
+
+        // Renderizza il PDF creato in pagine JPG per l'archivio (come per import PDF)
+        CompletableFuture<IPdfImport> remote=new CompletableFuture<>();
+        ServiceConnection link=new ServiceConnection(){
+            @Override public void onServiceConnected(ComponentName name,android.os.IBinder binder){remote.complete(IPdfImport.Stub.asInterface(binder));}
+            @Override public void onServiceDisconnected(ComponentName name){remote.completeExceptionally(new IOException(tr("Lettore PDF non disponibile.")));}
+            @Override public void onNullBinding(ComponentName name){onServiceDisconnected(name);}
+            @Override public void onBindingDied(ComponentName name){onServiceDisconnected(name);}
+        };
+        android.content.Context ctx=getApplicationContext();
+        boolean bound=false, committed=false;
+        try{
+            bound=ctx.bindService(new Intent(ctx,PdfImportService.class),link,Context.BIND_AUTO_CREATE);
+            if(!bound)throw new IOException(tr("Lettore PDF non disponibile."));
+            IPdfImport parser=remote.get(15,TimeUnit.SECONDS);
+            int count;
+            try(ParcelFileDescriptor fd=ParcelFileDescriptor.open(outputPdf,ParcelFileDescriptor.MODE_READ_ONLY)){
+                count=parser.pages(fd);
+            }
+            if(count<1)throw new IOException(tr("PDF creato ma non leggibile."));
+            if(count>LIMIT)throw new IOException(tr("Il PDF supera il limite di ")+LIMIT+tr(" pagine."));
+
+            for(int j=0;j<count;j++){
+                String pageName=UUID.randomUUID()+".jpg";
+                File image=new File(draft.dir,pageName);
+                try(ParcelFileDescriptor fd=ParcelFileDescriptor.open(outputPdf,ParcelFileDescriptor.MODE_READ_ONLY);
+                    ParcelFileDescriptor out=ParcelFileDescriptor.open(image,ParcelFileDescriptor.MODE_WRITE_ONLY|ParcelFileDescriptor.MODE_CREATE|ParcelFileDescriptor.MODE_TRUNCATE)){
+                    if(!parser.render(fd,j,out)||image.length()==0)throw new IOException(tr("Impossibile leggere la pagina ")+(j+1)+".");
+                }
+                draft.sheets.add(new Sheet(pageName,0));
+            }
+            write(draft);committed=true;return draft.dir.getName();
+        }finally{
+            if(bound)ctx.unbindService(link);
+            outputPdf.delete();
             if(!committed&&draft.dir.exists())try{deleteTree(draft.dir);}catch(IOException ignored){}
         }
     }
@@ -813,8 +1120,18 @@ public final class MainActivity extends Activity {
     }
     private void pickFileMenu(){
         showDialog(new AlertDialog.Builder(this).setTitle(tr("Importa un file"))
-            .setItems(new String[]{tr("Foto o immagine"),tr("Foto da File"),tr("Documento PDF")},(dialog,choice)->{
-                if(choice==0)pick();else if(choice==1)pickImageFile();else pickPdf();
+            .setItems(new String[]{
+                    tr("Foto o immagine"),
+                    tr("Foto da File"),
+                    tr("Documento PDF"),
+                    tr("Documento Office (DOCX/XLSX/PPTX)"),
+                    tr("Immagini multiple → PDF")
+            },(dialog,choice)->{
+                if(choice==0)pick();
+                else if(choice==1)pickImageFile();
+                else if(choice==2)pickPdf();
+                else if(choice==3)pickOffice();
+                else pickImagesToPdf();
             }).setNegativeButton(tr("Annulla"),null));
     }
     private View archiveCard(Doc doc){
