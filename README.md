@@ -4,7 +4,7 @@
 
 Scanner di documenti originale in italiano, con una home in **grigio acciaio e argento**, icone illustrate e un archivio sul dispositivo. Scansiona, correggi una pagina e scegli se conservare l’immagine o esportare il testo. Non serve un account.
 
-**[Scarica CartaScan 1.1.0 da GitHub](https://github.com/dona70778-prog/CartaScan/releases/tag/v1.1.0)** · Android 9 o successivo · `it.cartascan.app`
+**[Scarica CartaScan da GitHub](https://github.com/dona70778-prog/CartaScan/releases/latest)** · Android 9 o successivo · `it.cartascan.app`
 
 ## Funzione in prova: lingua dell’app
 

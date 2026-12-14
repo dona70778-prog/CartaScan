@@ -4,7 +4,7 @@
 
 An original Android document scanner with an Italian interface, a **steel and silver home screen**, illustrated icons and an on-device archive. Scan, edit a page, then choose between keeping the image and exporting its text. No account required.
 
-**[Download CartaScan 1.1.0 from GitHub](https://github.com/dona70778-prog/CartaScan/releases/tag/v1.1.0)** · Android 9 or later · `it.cartascan.app`
+**[Download CartaScan from GitHub](https://github.com/dona70778-prog/CartaScan/releases/latest)** · Android 9 or later · `it.cartascan.app`
 
 ## Preview: app language
 
