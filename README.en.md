@@ -2,17 +2,30 @@
 
 [Italiano](README.md) · **English**
 
-An original Android document scanner with an Italian interface, a **steel and silver home screen**, illustrated icons and an on-device archive. Scan, edit a page, then choose between keeping the image and exporting its text. No account required.
+An original Android document scanner with an Italian or English interface, a **steel and silver home screen**, illustrated icons and an on-device archive. Scan, edit a page, then choose between keeping the image and exporting its text. No account required.
 
-**[Download CartaScan from GitHub](https://github.com/dona70778-prog/CartaScan/releases/latest)** · Android 9 or later · `it.cartascan.app`
+**[Download CartaScan 1.4.0 from GitHub](https://github.com/dona70778-prog/CartaScan/releases/latest)** · Android 9 or later · `it.cartascan.app`
 
-## Preview: app language
+## What's new in 1.4.0
 
-The 1.2 beta adds **Language** to the home screen for Italian or English. The OCR script is a separate setting; Android and Google scanning screens may follow the phone language.
+- **Read recognized text aloud** using the Android speech engine. Choose from the reading languages available on your device.
+- **Merge multiple PDFs** into a new document. To reorder or extract individual pages, import them first and use the controls in the archive’s document view. Imports create image pages rather than an exact copy of the original PDF.
+- **Import images and PDFs from archives**: this version includes a ZIP/7z reader. Password-protected ZIPs are not supported. The code accepts passwords for 7z files, but protected 7z compatibility on Android has not been verified.
+
+[1.4.0 release notes](https://github.com/dona70778-prog/CartaScan/releases/tag/v1.4.0)
+
+## Tools for working with multiple documents
+
+- **Import Office files** (DOCX, XLSX and PPTX) to extract text on the device. Graphics, formulas and page layout are not reconstructed.
+- **Turn multiple images into an A4 PDF**, compress PDFs at one of three quality levels, or queue several documents for **batch OCR**.
+- **Export a multi-format ZIP** containing selected PDF, JPG, TXT and Office outputs. This is a sharing bundle, not an encrypted archive backup.
+- **Annotate pages** with a highlighter, shapes, arrows and stamps. Business card, receipt and contract templates are available for DOCX export.
+
+Use **Language** on the home screen to choose Italian or English. Interface language, OCR script and reading voice are separate settings. Android and Google scanner screens may follow the phone’s language.
 
 ## From photo to document
 
-1. **Scan** with Google ML Kit to crop borders, correct perspective, rotate and apply filters. Capture up to 20 pages per document. **Import photos** is an alternative using Android’s file picker. The Google Play Services scanning component may need an initial download.
+1. **Scan** with Google ML Kit to crop borders, correct perspective, rotate and apply filters. Capture up to 20 pages per document. Use **Import photos** to pick an image, or **Photo from Files** to browse files. The Google Play Services scanning component may need an initial download.
 2. **Organize** in the private archive: search by name, use folders, rename and reorder pages. Extract selected pages or merge two documents into a new copy.
 3. **Edit** a copy with text, a drawn signature, a watermark or opaque redaction. A drawn signature is not a digital signature. To keep redacted information private, share only the edited copy, not the original.
 4. **Export** a multipage PDF or share PDF and JPG files with other Android apps. Use on-device OCR when you need editable text.
@@ -52,7 +65,7 @@ OCR cannot reliably reconstruct handwriting, tables or complex layouts. Importin
 
 ## Build and verification
 
-Native Java Android app. Requirements: **JDK 17+**, **Android SDK 36** and **Gradle 9.3.1** via the wrapper. The project uses `minSdk 28` and `targetSdk 35`; release 1.1.0 has `versionCode 9`. Set `ANDROID_HOME` or open the project in Android Studio.
+Native Java Android app. Requirements: **JDK 17+**, **Android SDK 36** and **Gradle 9.3.1** via the wrapper. The project uses `minSdk 28` and `targetSdk 35`; release 1.4.0 has `versionCode 14`. Set `ANDROID_HOME` or open the project in Android Studio.
 
 ```powershell
 .\gradlew.bat :app:assembleDebug
