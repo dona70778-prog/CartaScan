@@ -2,17 +2,30 @@
 
 **Italiano** · [English](README.en.md)
 
-Scanner di documenti originale in italiano, con una home in **grigio acciaio e argento**, icone illustrate e un archivio sul dispositivo. Scansiona, correggi una pagina e scegli se conservare l’immagine o esportare il testo. Non serve un account.
+Scanner di documenti per Android in italiano e inglese, con una home in **grigio acciaio e argento**, icone illustrate e un archivio sul dispositivo. Scansiona, correggi una pagina e scegli se conservare l’immagine o esportare il testo. Non serve un account.
 
-**[Scarica CartaScan da GitHub](https://github.com/dona70778-prog/CartaScan/releases/latest)** · Android 9 o successivo · `it.cartascan.app`
+**[Scarica CartaScan 1.4.0 da GitHub](https://github.com/dona70778-prog/CartaScan/releases/latest)** · Android 9 o successivo · `it.cartascan.app`
 
-## Funzione in prova: lingua dell’app
+## Novità della 1.4.0
 
-La 1.2 beta aggiunge **Lingua** nella home per scegliere italiano o inglese. La scrittura OCR è un’impostazione separata; gli strumenti di sistema o di scansione Google possono seguire la lingua del telefono.
+- **Leggi ad alta voce** il testo riconosciuto nelle pagine: scegli la lingua di lettura tra quelle disponibili nel motore vocale Android. La disponibilità delle voci dipende dal dispositivo.
+- **Unisci più PDF** importandoli in un nuovo documento. Per riordinare o estrarre singole pagine, importale prima e usa gli strumenti della scheda nell’archivio. L’importazione crea pagine immagine, non una copia identica al PDF originale.
+- **Importa immagini e PDF da archivi**: la versione include un lettore ZIP/7z. Gli ZIP con password non sono supportati; il codice prevede l’inserimento della password per i 7z, ma la compatibilità dei 7z protetti su Android non è stata verificata.
+
+[Note della release 1.4.0](https://github.com/dona70778-prog/CartaScan/releases/tag/v1.4.0)
+
+## Strumenti per lavorare su più documenti
+
+- **Importa Office** da DOCX, XLSX e PPTX per estrarre il testo sul dispositivo; grafica, formule e impaginazione non vengono ricostruite.
+- **Converti più immagini in un PDF A4**, comprimi un PDF scegliendo tra tre livelli di qualità oppure metti più documenti in **coda OCR**.
+- **Esporta in uno ZIP multiformato** con PDF, JPG, TXT e file Office selezionati. È un pacchetto di condivisione, non il backup cifrato dell’archivio.
+- **Annota le pagine** con evidenziatore, forme, frecce e timbri. Per partire da un modello, trovi biglietto da visita, ricevuta e contratto con esportazione DOCX.
+
+Usa **Lingua** nella home per scegliere italiano o inglese. La lingua dell’interfaccia, la scrittura OCR e la voce di lettura sono impostazioni distinte. Le schermate di Android o dello scanner Google possono seguire la lingua del telefono.
 
 ## Da una foto a un documento
 
-1. **Scansiona** con Google ML Kit per ritagliare i bordi, correggere la prospettiva, ruotare e applicare filtri. Puoi acquisire fino a 20 pagine. In alternativa, usa **Importa foto** con il selettore di Android. Il componente di scansione di Google Play Services può richiedere Internet al primo utilizzo.
+1. **Scansiona** con Google ML Kit per ritagliare i bordi, correggere la prospettiva, ruotare e applicare filtri. Puoi acquisire fino a 20 pagine. In alternativa, usa **Importa foto** con il selettore di Android, oppure **Foto da File** per sfogliare i file. Il componente di scansione di Google Play Services può richiedere Internet al primo utilizzo.
 2. **Organizza** nell’archivio privato: cerca per nome, usa le cartelle, rinomina e riordina le pagine. Puoi estrarre alcune pagine o unire due documenti in una nuova copia.
 3. **Modifica** una copia con testo, firma disegnata, filigrana o oscuramento opaco. La firma disegnata non è una firma digitale; se vuoi nascondere dei dati, condividi solo la copia modificata, non l’originale.
 4. **Esporta** in PDF multipagina o condividi PDF e JPG con le app Android. Per ricavare testo e renderlo modificabile, usa l’OCR locale.
@@ -52,7 +65,7 @@ L’OCR non garantisce il riconoscimento di scrittura a mano, tabelle o impagina
 
 ## Sviluppo e verifica
 
-App Android nativa in Java. Requisiti: **JDK 17+**, **Android SDK 36** e **Gradle 9.3.1** tramite wrapper. Il progetto usa `minSdk 28`, `targetSdk 35`; la release 1.1.0 ha `versionCode 9`. Configura `ANDROID_HOME` o apri il progetto in Android Studio.
+App Android nativa in Java. Requisiti: **JDK 17+**, **Android SDK 36** e **Gradle 9.3.1** tramite wrapper. Il progetto usa `minSdk 28`, `targetSdk 35`; la release 1.4.0 ha `versionCode 14`. Configura `ANDROID_HOME` o apri il progetto in Android Studio.
 
 ```powershell
 .\gradlew.bat :app:assembleDebug
