@@ -33,6 +33,7 @@ import org.json.*;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.text.SimpleDateFormat;
 import java.util.*;
 import java.util.concurrent.*;
@@ -43,9 +44,12 @@ import it.cartascan.app.PdfCompressor;
 import it.cartascan.app.BatchOcrManager;
 import it.cartascan.app.DocumentTemplate;
 import it.cartascan.app.ZipExport;
+import it.cartascan.app.PdfPageEditor;
+import it.cartascan.app.ArchiveUnpacker;
+import it.cartascan.app.TextToSpeechHelper;
 
 public final class MainActivity extends Activity {
-    private static final int SCAN=1, IMPORT=2, EXPORT=3, IMPORT_PDF=4, EXPORT_TXT=5, EXPORT_SEARCHABLE=6, BACKUP_IN=7, BACKUP_OUT=8, IMPORT_OFFICE=9, IMPORT_IMAGES_TO_PDF=10, COMPRESS_PDF=11, ZIP_EXPORT=12, LIMIT=20;
+    private static final int SCAN=1, IMPORT=2, EXPORT=3, IMPORT_PDF=4, EXPORT_TXT=5, EXPORT_SEARCHABLE=6, BACKUP_IN=7, BACKUP_OUT=8, IMPORT_OFFICE=9, IMPORT_IMAGES_TO_PDF=10, COMPRESS_PDF=11, ZIP_EXPORT=12, IMPORT_ARCHIVE=13, MERGE_SPLIT_PDF=14, LIMIT=20;
     private static final int INK=0xff232831, STEEL=0xff363d47, SLATE=0xff465260,
         PAPER=0xffeff1f4, WHITE=0xffffffff, MUTED=0xff515b68, ORANGE=0xffffbe80;
     private static final Pattern ID=Pattern.compile("[0-9a-f-]{36}");
@@ -67,6 +71,7 @@ public final class MainActivity extends Activity {
     private static final String[] OCR_SCRIPTS={"Latino · italiano e altre lingue","Cinese","Giapponese","Coreano","Devanagari · ad es. hindi"};
     private int page;
     private boolean busy;
+    private TextToSpeechHelper.TtsManager ttsManager;
 
     static final class Doc {
         final File dir;
@@ -86,12 +91,18 @@ public final class MainActivity extends Activity {
         library.mkdirs();
         gate=new ArchiveGate(this,this::render);
         activeScript=Math.max(0,Math.min(OCR_SCRIPTS.length-1,getPreferences(MODE_PRIVATE).getInt("ocr_script",0)));
+        ttsManager=new TextToSpeechHelper.TtsManager(this);
         if(b!=null){current=b.getString("current");pending=b.getString("pending");scanAppend=b.getString("scanAppend");scanType=b.getString("scanType");scanRequired=b.getInt("scanRequired");searchableDraft=b.getString("searchableDraft");page=b.getInt("page");}
         render();
     }
 
     @Override protected void onStart(){super.onStart();if(gate!=null)gate.onStart();}
-    @Override protected void onStop(){if(gate!=null&&gate.isEnabled())hidePrivateDialogs();if(gate!=null)gate.onStop();super.onStop();}
+    @Override protected void onStop(){
+        if(ttsManager!=null)ttsManager.stop();
+        if(gate!=null&&gate.isEnabled())hidePrivateDialogs();
+        if(gate!=null)gate.onStop();
+        super.onStop();
+    }
 
     @Override public void onSaveInstanceState(Bundle b) {
         super.onSaveInstanceState(b);b.putString("current",current);b.putString("pending",pending);b.putString("scanAppend",scanAppend);b.putString("scanType",scanType);b.putInt("scanRequired",scanRequired);b.putString("searchableDraft",searchableDraft);b.putInt("page",page);
@@ -99,6 +110,7 @@ public final class MainActivity extends Activity {
     @Override public void onDestroy() {
         hidePrivateDialogs();clearBackupPassword();if(gate!=null)gate.close();
         if(progress!=null){progress.dismiss();progress=null;}
+        if(ttsManager!=null)ttsManager.shutdown();
         queue.shutdown();
         super.onDestroy();
     }
@@ -270,7 +282,7 @@ public final class MainActivity extends Activity {
         row(body,btn(tr("Ruota 90°"),false,()->edit(d,()->sheet.turn=(sheet.turn+90)%360)),
             btn(tr("Sposta prima"),false,()->{if(page>0)edit(d,()->{Collections.swap(d.sheets,page,page-1);page--;});}));
         row(body,btn(tr("Rimuovi pagina"),false,()->{
-            if(d.sheets.size()<=1){info(tr("Per rimuovere l’ultima pagina, elimina il documento."));return;}
+            if(d.sheets.size()<=1){info(tr("Per rimuovere l'ultima pagina, elimina il documento."));return;}
             confirm(tr("Rimuovere questa pagina?"),()->{
                 edit(d,()->d.sheets.remove(sheet));
                 if(!d.sheets.contains(sheet) && !containsSheetOnDisk(d.dir.getName(),sheet.file))new File(d.dir,sheet.file).delete();
@@ -279,6 +291,8 @@ public final class MainActivity extends Activity {
         row(body,btn(tr("Aggiungi foto"),false,()->{if(d.sheets.size()<LIMIT)pick();else info(tr("Limite: ")+LIMIT+tr(" pagine."));}),btn(tr("Leggi testo"),false,()->ocr(d)));
         row(body,btn(tr("Modifica pagina"),false,()->editor(d,sheet)),btn(tr("Leggi QR"),false,()->readQr(d,sheet)));
         row(body,btn(tr("Estrai pagine"),false,()->split(d)),btn(tr("Cartella"),false,()->folder(d)));
+        // Merge/Split/Reorder PDF pages (for PDF-based documents)
+        row(body,btn(tr("Unisci/Dividi/Riordina PDF"),false,()->pdfPageEditor(d)),btn(tr("Leggi ad alta voce (TTS)"),false,()->speakDocument(d)));
         add(body,btn(tr("Scansiona altre pagine"),false,()->{if(d.sheets.size()<LIMIT)scan(d.dir.getName(),LIMIT-d.sheets.size());else info(tr("Limite: ")+LIMIT+tr(" pagine."));}),8);
         add(body,text(tr("Esporta e condividi"),18,INK,true),18);
         add(body,btn(tr("Salva PDF"),true,()->pickPdfMode(d,false)),12);
@@ -387,6 +401,46 @@ public final class MainActivity extends Activity {
                     return;
                 }
                 run(tr("Creazione PDF da immagini…"),()->importImagesToPdf(selected),this::open);
+            }
+            return;
+        }
+        if(request==IMPORT_ARCHIVE){
+            if(result==RESULT_OK&&data!=null&&data.getData()!=null){
+                Uri incoming=data.getData();
+                run(tr("Analisi archivio…"),()->{
+                    // Check if encrypted
+                    boolean encrypted=ArchiveUnpacker.isEncrypted(this,incoming);
+                    return encrypted;
+                },encrypted->{
+                    String pwd=null;
+                    if(encrypted){
+                        // Show password dialog
+                        showPasswordDialog(incoming, p->{
+                            if(p!=null){
+                                run(tr("Estrazione archivio…"),()->ArchiveUnpacker.unpack(this,incoming,p,getArchiveDestDir()),this::handleArchiveResult);
+                            }
+                        });
+                    }else{
+                        run(tr("Estrazione archivio…"),()->ArchiveUnpacker.unpack(this,incoming,null,getArchiveDestDir()),this::handleArchiveResult);
+                    }
+                });
+            }
+            return;
+        }
+        if(request==MERGE_SPLIT_PDF){
+            if(result==RESULT_OK&&data!=null){
+                List<Uri> selected=new ArrayList<>();
+                if(data.getClipData()!=null){
+                    for(int i=0;i<data.getClipData().getItemCount();i++){
+                        Uri uri=data.getClipData().getItemAt(i).getUri();
+                        if(uri!=null)selected.add(uri);
+                    }
+                }else if(data.getData()!=null){
+                    selected.add(data.getData());
+                }
+                if(!selected.isEmpty()){
+                    run(tr("Elaborazione PDF…"),()->handlePdfPageEdit(selected),this::open);
+                }
             }
             return;
         }
@@ -677,10 +731,17 @@ public final class MainActivity extends Activity {
         },value->{
             if(!mayShow())return;
             EditText field=new EditText(this);field.setText(value);field.setMinLines(4);field.setMaxLines(12);
-            showDialog(new AlertDialog.Builder(this).setTitle(tr("Testo rilevato · controlla il risultato")).setView(field)
+            AlertDialog.Builder builder=new AlertDialog.Builder(this).setTitle(tr("Testo rilevato · controlla il risultato")).setView(field)
                 .setNegativeButton(tr("Chiudi"),null).setNeutralButton(tr("Salva TXT"),(a,b)->chooseText(d,field.getText())).setPositiveButton(tr("Copia"),(a,b)->{
                     copySensitive(tr("Testo scansione"),field.getText());
-                }));
+                });
+            // Add TTS button if TTS is available
+            if(ttsManager!=null){
+                builder.setNeutralButton(tr("Leggi ad alta voce"),(a,b)->{
+                    TextToSpeechHelper.showLanguagePicker(this, ttsManager, ()->ttsManager.speak(value));
+                });
+            }
+            showDialog(builder);
         });
     }
 
@@ -1125,13 +1186,15 @@ public final class MainActivity extends Activity {
                     tr("Foto da File"),
                     tr("Documento PDF"),
                     tr("Documento Office (DOCX/XLSX/PPTX)"),
-                    tr("Immagini multiple → PDF")
+                    tr("Immagini multiple → PDF"),
+                    tr("Archivio ZIP/7Z (con password)")
             },(dialog,choice)->{
                 if(choice==0)pick();
                 else if(choice==1)pickImageFile();
                 else if(choice==2)pickPdf();
                 else if(choice==3)pickOffice();
-                else pickImagesToPdf();
+                else if(choice==4)pickImagesToPdf();
+                else pickArchive();
             }).setNegativeButton(tr("Annulla"),null));
     }
     private View archiveCard(Doc doc){
@@ -1238,6 +1301,199 @@ public final class MainActivity extends Activity {
                 run(tr("Estrazione delle pagine…"),()->copyPages(doc,indices,-1,null,doc.name+tr(" - estratto")),this::open);
             }));
     }
+
+    private void pickArchive(){
+        Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/zip","application/x-7z-compressed"});
+        try{startActivityForResult(i,IMPORT_ARCHIVE);}catch(ActivityNotFoundException e){info(tr("Il selettore di file non è disponibile."));}
+    }
+
+    private void pdfPageEditor(Doc doc){
+        // Check if this document was imported from PDF (has textExtracted flag or we can detect)
+        // For now, show a dialog to choose: import new PDF to merge/split, or work with existing
+        showDialog(new AlertDialog.Builder(this).setTitle(tr("Unisci / Dividi / Riordina PDF"))
+            .setItems(new String[]{
+                    tr("Importa PDF e unisci a questo documento"),
+                    tr("Importa più PDF e unisci in nuovo documento"),
+                    tr("Dividi un PDF in più documenti"),
+                    tr("Riordina pagine di un PDF importato")
+            },(dialog,which)->{
+                if(which==0)mergePdfWithDoc(doc);
+                else if(which==1)mergeMultiplePdfs();
+                else if(which==2)splitPdfPicker();
+                else reorderPdfPicker();
+            }).setNegativeButton(tr("Annulla"),null));
+    }
+
+    private void mergePdfWithDoc(Doc existingDoc){
+        pickPdfForMerge(existingDoc, false);
+    }
+
+    private void mergeMultiplePdfs(){
+        pickPdfForMerge(null, true);
+    }
+
+    private void pickPdfForMerge(Doc existingDoc, boolean multiple){
+        Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/pdf").addCategory(Intent.CATEGORY_OPENABLE);
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, multiple);
+        try{startActivityForResult(i, MERGE_SPLIT_PDF);}catch(ActivityNotFoundException e){info(tr("Il selettore PDF non è disponibile."));}
+    }
+
+    private void splitPdfPicker(){
+        Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/pdf").addCategory(Intent.CATEGORY_OPENABLE);
+        try{startActivityForResult(i, MERGE_SPLIT_PDF);}catch(ActivityNotFoundException e){info(tr("Il selettore PDF non è disponibile."));}
+    }
+
+    private void reorderPdfPicker(){
+        Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/pdf").addCategory(Intent.CATEGORY_OPENABLE);
+        try{startActivityForResult(i, MERGE_SPLIT_PDF);}catch(ActivityNotFoundException e){info(tr("Il selettore PDF non è disponibile."));}
+    }
+
+    private void speakDocument(Doc doc){
+        if(ttsManager==null){info(tr("Motore TTS non inizializzato."));return;}
+        // Extract text from all pages via OCR and speak
+        run(tr("Estrazione testo per lettura…"),()->{
+            StringBuilder allText=new StringBuilder();
+            final int script=activeScript;
+            try(var recognizer=recognizerFor(script)){
+                for(int i=0;i<doc.sheets.size();i++){
+                    Sheet s=doc.sheets.get(i);
+                    Bitmap b=bitmap(doc,s,2400);
+                    try{
+                        String content=Tasks.await(recognizer.process(InputImage.fromBitmap(b,0)),25,TimeUnit.SECONDS).getText();
+                        if(!content.trim().isEmpty()){
+                            allText.append(tr("Pagina ")).append(i+1).append(". ").append(content).append(" ");
+                        }
+                    }finally{b.recycle();}
+                }
+            }
+            return allText.toString().trim();
+        },text->{
+            if(text.isEmpty()){
+                info(tr("Nessun testo rilevato nel documento."));
+                return;
+            }
+            // Show language picker then speak
+            TextToSpeechHelper.showLanguagePicker(this, ttsManager, ()->{
+                ttsManager.speak(text);
+            });
+        });
+    }
+
+    private void showPasswordDialog(Uri archiveUri, java.util.function.Consumer<String> onPassword){
+        EditText pass=new EditText(this);
+        pass.setSingleLine(true);pass.setHint(tr("Password archivio"));
+        pass.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        pass.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(128)});
+        LinearLayout form=col();form.setPadding(dp(20),dp(8),dp(20),dp(8));
+        add(form,text(tr("L'archivio è protetto da password."),14,MUTED,false),0);
+        add(form,pass,8);
+        AlertDialog dialog=showDialog(new AlertDialog.Builder(this).setTitle(tr("Password archivio")).setView(form)
+            .setNegativeButton(tr("Annulla"),null).setPositiveButton(tr("Estrai"),null));
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String pwd=pass.getText().toString();
+            if(pwd.isEmpty()){pass.setError(tr("Inserisci la password"));return;}
+            pass.getText().clear();dialog.dismiss();
+            onPassword.accept(pwd);
+        });
+    }
+
+    private File getArchiveDestDir(){
+        File dir=new File(library,UUID.randomUUID().toString());
+        dir.mkdirs();
+        return dir;
+    }
+
+    private void handleArchiveResult(ArchiveUnpacker.Result result){
+        if(!result.success){
+            info(result.errorMessage);
+            return;
+        }
+        // Create document entries for extracted files
+        // Group by type: images become pages, PDFs become documents, etc.
+        List<ArchiveUnpacker.ExtractedFile> images=new ArrayList<>();
+        List<ArchiveUnpacker.ExtractedFile> pdfs=new ArrayList<>();
+        List<ArchiveUnpacker.ExtractedFile> others=new ArrayList<>();
+        for(ArchiveUnpacker.ExtractedFile f:result.files){
+            String name=f.name.toLowerCase(java.util.Locale.ROOT);
+            if(name.endsWith(".jpg")||name.endsWith(".jpeg")||name.endsWith(".png")||name.endsWith(".bmp")||name.endsWith(".webp")){
+                images.add(f);
+            }else if(name.endsWith(".pdf")){
+                pdfs.add(f);
+            }else{
+                others.add(f);
+            }
+        }
+
+        if(!images.isEmpty()){
+            // Create a document from images
+            createDocFromImages(images, result.destinationDir);
+        }
+        if(!pdfs.isEmpty()){
+            // Import each PDF
+            for(ArchiveUnpacker.ExtractedFile pdf:pdfs){
+                importPdfFromFile(pdf.file);
+            }
+        }
+        if(!others.isEmpty() && images.isEmpty() && pdfs.isEmpty()){
+            info(tr("Archivio estratto: ")+others.size()+tr(" file non supportati. Solo immagini e PDF vengono importati."));
+        }
+        render();
+    }
+
+    private void createDocFromImages(List<ArchiveUnpacker.ExtractedFile> images, File sourceDir){
+        run(tr("Creazione documento da immagini…"),()->{
+            images.sort((a,b)->a.name.compareTo(b.name));
+            Doc draft=new Doc(new File(library,UUID.randomUUID().toString()),tr("Da archivio ")+new SimpleDateFormat("dd-MM-yyyy HH.mm",Locale.ITALY).format(new Date()));
+            if(!draft.dir.mkdir())throw new IOException(tr("Spazio non disponibile."));
+            for(ArchiveUnpacker.ExtractedFile img:images){
+                String name=UUID.randomUUID()+".jpg";
+                File target=new File(draft.dir,name);
+                Files.copy(img.file.toPath(),target.toPath(),StandardCopyOption.REPLACE_EXISTING);
+                draft.sheets.add(new Sheet(name,0));
+                if(draft.sheets.size()>=LIMIT)break;
+            }
+            write(draft);
+            return draft.dir.getName();
+        },id->{if(id!=null)open(id);});
+    }
+
+    private void importPdfFromFile(File pdfFile){
+        run(tr("Importazione PDF…"),()->{
+            Uri uri=FileProvider.getUriForFile(this,getPackageName()+".files",pdfFile);
+            return importPdf(uri);
+        },id->{if(id!=null)open(id);});
+    }
+
+    private String handlePdfPageEdit(List<Uri> pdfUris) throws Exception {
+        // Determine operation based on what was selected
+        // For now, merge all selected PDFs into a new document
+        if(pdfUris.size()==1){
+            // Single PDF - import it normally
+            return importPdf(pdfUris.get(0));
+        }else{
+            // Multiple PDFs - merge them
+            File outputPdf=new File(getCacheDir(),"merged_"+System.currentTimeMillis()+".pdf");
+            List<int[]> pageOrder=new ArrayList<>();
+            int sourceIdx=0;
+            for(Uri uri:pdfUris){
+                List<PdfPageEditor.PageInfo> pages=PdfPageEditor.getPageInfos(this,uri);
+                for(int i=0;i<pages.size();i++){
+                    pageOrder.add(new int[]{sourceIdx,i});
+                }
+                sourceIdx++;
+            }
+            PdfPageEditor.Result result=PdfPageEditor.mergePdfs(this,pdfUris,pageOrder,outputPdf);
+            if(result.success){
+                // Import the merged PDF
+                return importPdf(FileProvider.getUriForFile(this,getPackageName()+".files",outputPdf));
+            }else{
+                throw new IOException(result.errorMessage);
+            }
+        }
+    }
+
     private void scanLiveQr(){
         if(busy||!mayShow())return;
         busy=true;
